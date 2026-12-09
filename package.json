@@ -11,7 +11,10 @@
     "backend": "node apps/server/dist/server.js",
     "frontend": "npm run build -w @terramind/web",
     "test": "npm run test -w @terramind/server",
-    "start": "node apps/server/dist/server.js"
+    "start": "node apps/server/dist/server.js",
+    "desktop:win": "npm run build -w @terramind/server && npm run build -w @terramind/web && npm run package:win -w @terramind/desktop",
+    "desktop:mac": "npm run build -w @terramind/server && npm run build -w @terramind/web && npm run package:mac -w @terramind/desktop",
+    "desktop:linux": "npm run build -w @terramind/server && npm run build -w @terramind/web && npm run package:linux -w @terramind/desktop"
   },
   "dependencies": {
     "@fastify/static": "^7.0.4",

@@ -41,10 +41,19 @@ build/
 !**/.env.test.example
 
 # Local Terraform Working Dirs & Binaries
+Workspace/
 Terraform/
 Mind/
 tfsec
 tfsec.exe
+
+# Desktop Installers & Staging (never push installers to git)
+apps/desktop/release/
+apps/desktop/.stage/
+*.exe
+*.dmg
+*.AppImage
+*.blockmap
 
 # Target files
 target.md

@@ -1,0 +1,69 @@
+{
+  "name": "@terramind/desktop",
+  "version": "1.0.0",
+  "private": true,
+  "author": "TerraMindLabs",
+  "description": "TerraMind Desktop App (Electron)",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "npx tsc -p tsconfig.json",
+    "dev": "npm run build && npx electron .",
+    "package:win": "npm run build && node scripts/package.mjs win",
+    "package:mac": "npm run build && node scripts/package.mjs mac",
+    "package:linux": "npm run build && node scripts/package.mjs linux",
+    "package:all": "npm run build && node scripts/package.mjs all"
+  },
+  "devDependencies": {
+    "electron": "35.7.5",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.5.4"
+  },
+  "build": {
+    "electronVersion": "35.7.5",
+    "appId": "com.terramindlabs.terramind",
+    "productName": "TerraMind",
+    "copyright": "Copyright © 2026 TerraMindLabs",
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../server/dist/server.js",
+        "to": "server/server.js"
+      },
+      {
+        "from": "../web/dist",
+        "to": "web"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "../etc/favicon/web-app-manifest-512x512.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.developer-tools",
+      "icon": "../etc/favicon/web-app-manifest-512x512.png"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Development",
+      "icon": "../etc/favicon/web-app-manifest-512x512.png"
+    }
+  }
+}

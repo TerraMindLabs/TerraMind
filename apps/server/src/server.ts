@@ -51,12 +51,13 @@ server.get('/service-worker.js', async (request, reply) => {
 
 // Resolve compiled web frontend
 const possibleDistPaths = [
+  process.env.WEB_DIST_DIR,
   path.resolve(process.cwd(), 'apps/web/dist'),
   path.resolve(__dirname, '../../web/dist'),
   path.resolve(__dirname, '../../../apps/web/dist'),
   path.resolve(__dirname, '../web/dist'),
   path.resolve(process.cwd(), 'dist')
-];
+].filter(Boolean) as string[];
 
 const webDistPath = possibleDistPaths.find((p) => fs.existsSync(path.join(p, 'index.html')));
 
