@@ -55,7 +55,7 @@ const builderConfig = {
     icon: path.join(rootDir, 'apps/etc/favicon/web-app-manifest-512x512.png')
   },
   linux: {
-    target: ['AppImage'],
+    target: ['AppImage', 'deb'],
     category: 'Development',
     icon: path.join(rootDir, 'apps/etc/favicon/web-app-manifest-512x512.png')
   }
@@ -67,7 +67,7 @@ fs.writeFileSync(configPath, JSON.stringify(builderConfig, null, 2));
 const flagMap = {
   win: '--win nsis',
   mac: '--mac dmg',
-  linux: '--linux AppImage',
+  linux: '--linux AppImage deb',
   all: '-mwl'
 };
 

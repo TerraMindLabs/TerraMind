@@ -20,7 +20,9 @@ jobs:
             artifact: apps/desktop/release/*.exe
           - os: ubuntu-latest
             script: desktop:linux
-            artifact: apps/desktop/release/*.AppImage
+            artifact: |
+              apps/desktop/release/*.AppImage
+              apps/desktop/release/*.deb
           - os: macos-latest
             script: desktop:mac
             artifact: apps/desktop/release/*.dmg
@@ -70,4 +72,5 @@ jobs:
           files: |
             artifacts/**/*.exe
             artifacts/**/*.AppImage
+            artifacts/**/*.deb
             artifacts/**/*.dmg

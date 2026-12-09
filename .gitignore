@@ -53,6 +53,7 @@ apps/desktop/.stage/
 *.exe
 *.dmg
 *.AppImage
+*.deb
 *.blockmap
 
 # Target files
