@@ -106,8 +106,8 @@ const STATUS_STYLE: Record<string, { label: string; bg: string; color: string }>
 
 export const AutopilotView: React.FC<AutopilotViewProps> = ({
   theme,
-  provider,
-  model,
+  provider: initialProvider,
+  model: initialModel,
   workspaceId,
   currentUser,
   onClose,
@@ -116,6 +116,11 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
 }) => {
   const [stage, setStage] = useState<'intake' | 'questions' | 'execution'>('intake');
   const [prompt, setPrompt] = useState('');
+  const [editingPrompt, setEditingPrompt] = useState(false);
+  const [apProvider, setApProvider] = useState<'ollama' | 'cloud'>(initialProvider);
+  const [apModel, setApModel] = useState<string>(initialModel);
+  const [localModels, setLocalModels] = useState<string[]>([]);
+  const [cloudModels, setCloudModels] = useState<string[]>([]);
   const [analyzing, setAnalyzing] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -138,6 +143,21 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
   };
 
   useEffect(() => {
+    fetch('/api/models')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        const locals: string[] = d.localModels || [];
+        const clouds: string[] = d.cloudModels || [];
+        setLocalModels(locals);
+        setCloudModels(clouds);
+        if (!apModel) {
+          if (apProvider === 'ollama' && locals.length > 0) setApModel(locals[0]);
+          else if (apProvider === 'cloud' && clouds.length > 0) setApModel(clouds[0]);
+        }
+      })
+      .catch(() => {});
+
     fetch('/api/autopilot/runs', { headers: currentUser?.id ? { 'x-user-id': currentUser.id } : {} })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -176,11 +196,12 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
       const res = await fetch('/api/autopilot/analyze', {
         method: 'POST',
         headers: authHeaders(),
-        body: JSON.stringify({ prompt: prompt.trim(), workspaceId, provider, model })
+        body: JSON.stringify({ prompt: prompt.trim(), workspaceId, provider: apProvider, model: apModel })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to analyze request');
 
+      setEditingPrompt(false);
       setRunId(data.runId);
       const qs: BestPracticeQuestion[] = data.questions || [];
       setQuestions(qs);
@@ -205,7 +226,7 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
       const res = await fetch(`/api/autopilot/${runId}/start`, {
         method: 'POST',
         headers: authHeaders(),
-        body: JSON.stringify({ answers, skipAll, provider, model })
+        body: JSON.stringify({ answers, skipAll, provider: apProvider, model: apModel })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to start Autopilot');
@@ -227,7 +248,7 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
       const res = await fetch(`/api/autopilot/${runId}/tasks/${taskId}/approve`, {
         method: 'POST',
         headers: authHeaders(),
-        body: JSON.stringify({ skipApply, provider, model })
+        body: JSON.stringify({ skipApply, provider: apProvider, model: apModel })
       });
       const data = await res.json();
       if (data.run) setRun(data.run);
@@ -246,7 +267,7 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
       const res = await fetch(`/api/autopilot/${runId}/tasks/${taskId}/retry`, {
         method: 'POST',
         headers: authHeaders(),
-        body: JSON.stringify({ provider, model })
+        body: JSON.stringify({ provider: apProvider, model: apModel })
       });
       const data = await res.json();
       if (data.run) setRun(data.run);
@@ -265,6 +286,7 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
       const data = await res.json();
       setRunId(id);
       setRun(data.run);
+      if (data.run?.prompt) setPrompt(data.run.prompt);
       setTasks(data.tasks || []);
       setStage('execution');
       connectStream(id);
@@ -331,9 +353,70 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
               style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontSize: '13.5px', resize: 'vertical' }}
             />
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-              <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
-                Engine: <strong>{provider === 'ollama' ? '🖥️ Local Ollama' : '☁️ Cloud AI'}</strong> {model ? `(${model})` : ''}
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'inline-flex', borderRadius: '8px', border: '1px solid var(--border)', overflow: 'hidden', background: 'var(--bg)' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setApProvider('ollama');
+                      setApModel(localModels[0] || '');
+                    }}
+                    style={{
+                      padding: '5px 10px',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      background: apProvider === 'ollama' ? 'rgba(16,185,129,0.16)' : 'transparent',
+                      color: apProvider === 'ollama' ? '#10b981' : 'var(--muted)'
+                    }}
+                  >
+                    🖥️ Local
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setApProvider('cloud');
+                      setApModel(cloudModels[0] || '');
+                    }}
+                    style={{
+                      padding: '5px 10px',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      background: apProvider === 'cloud' ? 'rgba(16,185,129,0.16)' : 'transparent',
+                      color: apProvider === 'cloud' ? '#10b981' : 'var(--muted)'
+                    }}
+                  >
+                    ☁️ Cloud AI
+                  </button>
+                </div>
+
+                <select
+                  value={apModel}
+                  onChange={(e) => setApModel(e.target.value)}
+                  style={{
+                    padding: '5px 10px',
+                    borderRadius: '7px',
+                    border: '1px solid var(--border)',
+                    background: 'var(--bg)',
+                    color: 'var(--text)',
+                    fontSize: '12px',
+                    maxWidth: '220px'
+                  }}
+                >
+                  {(apProvider === 'ollama' ? localModels : cloudModels).length === 0 ? (
+                    <option value="">{apProvider === 'ollama' ? 'No local models (pull in Settings)' : 'No cloud keys (add in Settings)'}</option>
+                  ) : (
+                    (apProvider === 'ollama' ? localModels : cloudModels).map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
               <button
                 type="submit"
                 disabled={analyzing || !prompt.trim()}
@@ -380,6 +463,48 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
                     <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase' }}>{r.status}</span>
                   </button>
                 ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Active Prompt Bar (visible in Stage 2 & Stage 3 so user can see, edit, and resend) */}
+      {stage !== 'intake' && (
+        <div style={{ maxWidth: stage === 'questions' ? '880px' : '980px', width: '100%', margin: '0 auto 14px', background: 'var(--side)', border: '1px solid var(--border)', borderRadius: '10px', padding: '12px 14px' }}>
+          {editingPrompt ? (
+            <form onSubmit={handleAnalyze} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <textarea
+                rows={3}
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                style={{ width: '100%', padding: '9px 10px', borderRadius: '7px', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontSize: '13px' }}
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button type="button" onClick={() => setEditingPrompt(false)} style={{ padding: '5px 10px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontSize: '12px', cursor: 'pointer' }}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={analyzing || !prompt.trim()} style={{ padding: '5px 12px', borderRadius: '6px', border: 'none', background: '#10b981', color: '#fff', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}>
+                  {analyzing ? 'Re-analyzing...' : 'Resend & Re-analyze'}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <div style={{ flex: 1, minWidth: '200px' }}>
+                <div style={{ fontSize: '10.5px', fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase' }}>
+                  Your Request · {apProvider === 'ollama' ? '🖥️ Local' : '☁️ Cloud'} {apModel ? `(${apModel})` : ''}
+                </div>
+                <div style={{ fontSize: '13px', marginTop: '2px', color: 'var(--text)' }}>{prompt || run?.prompt}</div>
+              </div>
+              <div style={{ display: 'flex', gap: '6px' }}>
+                <button
+                  type="button"
+                  onClick={() => setEditingPrompt(true)}
+                  style={{ padding: '5px 10px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontSize: '11.5px', cursor: 'pointer' }}
+                >
+                  ✏️ Edit &amp; Resend
+                </button>
               </div>
             </div>
           )}

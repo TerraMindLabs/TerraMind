@@ -337,10 +337,13 @@ export async function generateBestPracticeQuestions(
   aiConfig?: AutopilotAiConfig
 ): Promise<BestPracticeQuestion[]> {
   const sys =
-    'You are a Principal Cloud Architect. Return ONLY a strict JSON array (no prose) of 4 to 5 targeted DevOps best-practice decision questions for the user request. ' +
-    'Each item: {"id":"snake_case","category":"Short Category","question":"...","recommendedOptionId":"opt_id","options":[{"id":"opt_id","label":"Short Label","description":"1-line tradeoff"}]}.';
+    'You are a Principal IaC & DevOps Architect for TerraMind (Terraform/OpenTofu, FinOps, Kubernetes, CI/CD). ' +
+    'Return ONLY a strict JSON array (no prose) of 4 to 5 Infrastructure-as-Code & DevOps architecture decision questions tailored to provisioning this workload via Terraform/OpenTofu, FinOps, and CI/CD. ' +
+    'REQUIRED CATEGORIES: "Terraform Layout & State", "Network & IAM Security", "FinOps & Cost Tier", "CI/CD Pipeline" (and "Kubernetes / Containers" only if containers/K8s are needed). ' +
+    'FORBIDDEN: NEVER suggest manual cloud portal clicks, manual az/aws CLI uploads, or frontend image/asset optimization. All infrastructure MUST be provisioned via Terraform/OpenTofu IaC and automated CI/CD. ' +
+    'Each item: {"id":"snake_case","category":"Short Category","question":"...","recommendedOptionId":"opt_id","options":[{"id":"opt_id","label":"Short Label","description":"1-line IaC tradeoff"}]}.';
   try {
-    const raw = await invokeLlmOnce(sys, `Project request: ${prompt}`, aiConfig);
+    const raw = await invokeLlmOnce(sys, `Infrastructure request: ${prompt}`, aiConfig);
     return parseQuestionsJson(raw, prompt);
   } catch {
     return buildFallbackQuestions(prompt);
