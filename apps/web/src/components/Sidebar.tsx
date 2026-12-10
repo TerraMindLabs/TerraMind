@@ -928,6 +928,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' }}>
                       {displayName}
                     </span>
+                    <a
+                      href={`/api/workspace/download?filename=${encodeURIComponent(f.name)}`}
+                      download
+                      title={`Download ${f.name}`}
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        color: 'var(--muted)',
+                        textDecoration: 'none',
+                        fontSize: '11px',
+                        padding: '2px 4px',
+                        borderRadius: '4px'
+                      }}
+                    >
+                      ⬇️
+                    </a>
                     <button
                       type="button"
                       title={`Delete ${f.name}`}
@@ -1366,6 +1381,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 >
                   💬 Reference in Chat
                 </button>
+                {!editingFile.isNew && (
+                  <a
+                    href={`/api/workspace/download?filename=${encodeURIComponent(editingFile.name)}`}
+                    download
+                    style={{
+                      padding: '7px 12px',
+                      borderRadius: '6px',
+                      border: '1px solid var(--border)',
+                      background: 'var(--bg)',
+                      color: 'var(--text)',
+                      fontSize: '12px',
+                      textDecoration: 'none'
+                    }}
+                  >
+                    ⬇️ Download
+                  </a>
+                )}
                 {!editingFile.isNew && (
                   <button
                     type="button"

@@ -1,4 +1,6 @@
 import { FastifyInstance } from 'fastify';
+import path from 'path';
+import fs from 'fs/promises';
 import {
   WORKSPACE_PATH,
   listWorkspaceFiles,
@@ -25,6 +27,79 @@ import {
 import { EVAL_BENCHMARKS, runEvalBenchmarkSuite } from '../services/eval-suite';
 import { isOllamaRunning, isOllamaInstalled, startOllamaDaemon, installOllama, getOllamaBaseUrl } from '../services/ollama';
 import { getSetting } from '../db';
+
+function crc32(buf: Buffer): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    crc ^= buf[i];
+    for (let j = 0; j < 8; j++) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buildZipBuffer(entries: Array<{ name: string; data: Buffer }>): Buffer {
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
+  let offset = 0;
+
+  for (const entry of entries) {
+    const nameBuf = Buffer.from(entry.name.replace(/\\/g, '/'), 'utf8');
+    const crc = crc32(entry.data);
+    const size = entry.data.length;
+
+    const localHeader = Buffer.alloc(30);
+    localHeader.writeUInt32LE(0x04034b50, 0);
+    localHeader.writeUInt16LE(20, 4);
+    localHeader.writeUInt16LE(0, 6);
+    localHeader.writeUInt16LE(0, 8);
+    localHeader.writeUInt16LE(0, 10);
+    localHeader.writeUInt16LE(0, 12);
+    localHeader.writeUInt32LE(crc, 14);
+    localHeader.writeUInt32LE(size, 18);
+    localHeader.writeUInt32LE(size, 22);
+    localHeader.writeUInt16LE(nameBuf.length, 26);
+    localHeader.writeUInt16LE(0, 28);
+
+    localParts.push(localHeader, nameBuf, entry.data);
+
+    const centralHeader = Buffer.alloc(46);
+    centralHeader.writeUInt32LE(0x02014b50, 0);
+    centralHeader.writeUInt16LE(20, 4);
+    centralHeader.writeUInt16LE(20, 6);
+    centralHeader.writeUInt16LE(0, 8);
+    centralHeader.writeUInt16LE(0, 10);
+    centralHeader.writeUInt16LE(0, 12);
+    centralHeader.writeUInt16LE(0, 14);
+    centralHeader.writeUInt32LE(crc, 16);
+    centralHeader.writeUInt32LE(size, 20);
+    centralHeader.writeUInt32LE(size, 24);
+    centralHeader.writeUInt16LE(nameBuf.length, 28);
+    centralHeader.writeUInt16LE(0, 30);
+    centralHeader.writeUInt16LE(0, 32);
+    centralHeader.writeUInt16LE(0, 34);
+    centralHeader.writeUInt16LE(0, 36);
+    centralHeader.writeUInt32LE(0, 38);
+    centralHeader.writeUInt32LE(offset, 42);
+
+    centralParts.push(centralHeader, nameBuf);
+    offset += localHeader.length + nameBuf.length + size;
+  }
+
+  const centralBuf = Buffer.concat(centralParts);
+  const endRecord = Buffer.alloc(22);
+  endRecord.writeUInt32LE(0x06054b50, 0);
+  endRecord.writeUInt16LE(0, 4);
+  endRecord.writeUInt16LE(0, 6);
+  endRecord.writeUInt16LE(entries.length, 8);
+  endRecord.writeUInt16LE(entries.length, 10);
+  endRecord.writeUInt32LE(centralBuf.length, 12);
+  endRecord.writeUInt32LE(offset, 16);
+  endRecord.writeUInt16LE(0, 20);
+
+  return Buffer.concat([...localParts, centralBuf, endRecord]);
+}
 
 export default async function workspaceRoutes(fastify: FastifyInstance) {
   // 1. Get workspace status and file list
@@ -181,7 +256,78 @@ export default async function workspaceRoutes(fastify: FastifyInstance) {
     }
   });
 
-  // 3b. Delete code file from workspace
+  // 3b. Read single file from workspace
+  fastify.get('/api/workspace/file', async (request, reply) => {
+    const { filename } = (request.query as { filename?: string }) || {};
+    if (!filename || filename.includes('..')) {
+      return reply.status(400).send({ error: 'Valid filename is required' });
+    }
+    const cleanRel = filename.replace(/^[\\\/]+/, '');
+    const targetPath = path.resolve(WORKSPACE_PATH, cleanRel);
+    const normalizedWs = path.resolve(WORKSPACE_PATH);
+    if (!targetPath.toLowerCase().startsWith((normalizedWs + path.sep).toLowerCase())) {
+      return reply.status(403).send({ error: 'Access denied' });
+    }
+    try {
+      const content = await fs.readFile(targetPath, 'utf8');
+      return { name: cleanRel, content };
+    } catch {
+      return reply.status(404).send({ error: 'File not found' });
+    }
+  });
+
+  // 3c. Download single file from workspace
+  fastify.get('/api/workspace/download', async (request, reply) => {
+    const { filename } = (request.query as { filename?: string }) || {};
+    if (!filename || filename.includes('..')) {
+      return reply.status(400).send({ error: 'Valid filename is required' });
+    }
+    const cleanRel = filename.replace(/^[\\\/]+/, '');
+    const targetPath = path.resolve(WORKSPACE_PATH, cleanRel);
+    const normalizedWs = path.resolve(WORKSPACE_PATH);
+    if (!targetPath.toLowerCase().startsWith((normalizedWs + path.sep).toLowerCase())) {
+      return reply.status(403).send({ error: 'Access denied' });
+    }
+    try {
+      const buf = await fs.readFile(targetPath);
+      const base = path.basename(cleanRel);
+      reply.header('Content-Disposition', `attachment; filename="${base}"`);
+      reply.header('Content-Type', 'application/octet-stream');
+      return reply.send(buf);
+    } catch {
+      return reply.status(404).send({ error: 'File not found' });
+    }
+  });
+
+  // 3d. Download a project folder (or all workspace files) as a .zip archive
+  fastify.get('/api/workspace/download-zip', async (request, reply) => {
+    const { folder } = (request.query as { folder?: string }) || {};
+    if (folder && folder.includes('..')) {
+      return reply.status(400).send({ error: 'Invalid folder' });
+    }
+    const allFiles = await listWorkspaceFiles({ includeContent: true });
+    const cleanFolder = folder ? folder.replace(/^[\\\/]+|[\\\/]+$/g, '') : '';
+    const selected = cleanFolder
+      ? allFiles.filter((f) => f.name.startsWith(`${cleanFolder}/`) || f.name === cleanFolder)
+      : allFiles;
+
+    if (selected.length === 0) {
+      return reply.status(404).send({ error: 'No files found to download' });
+    }
+
+    const zipBuf = buildZipBuffer(
+      selected.map((f) => ({
+        name: cleanFolder && f.name.startsWith(`${cleanFolder}/`) ? f.name.slice(cleanFolder.length + 1) : f.name,
+        data: Buffer.from(f.content || '', 'utf8')
+      }))
+    );
+    const zipName = `${cleanFolder || 'terramind-project'}.zip`;
+    reply.header('Content-Disposition', `attachment; filename="${zipName}"`);
+    reply.header('Content-Type', 'application/zip');
+    return reply.send(zipBuf);
+  });
+
+  // 3e. Delete code file from workspace
   fastify.delete('/api/workspace/file', async (request, reply) => {
     const body = (request.body as { filename?: string }) || {};
     const query = (request.query as { filename?: string }) || {};

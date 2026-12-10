@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { WorkspaceFile } from './Sidebar';
+import { formatCost, useDisplayCurrency } from '../utils/currency';
 
 export interface SecurityFinding {
   id: string;
@@ -67,6 +68,7 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
   onOpenSettings
 }) => {
   const [selectedTargetFile, setSelectedTargetFile] = useState<string>('');
+  const currency = useDisplayCurrency();
   const [isRunning, setIsRunning] = useState(false);
   const [activeTool, setActiveTool] = useState<string | null>(null);
   const [hoveredToolId, setHoveredToolId] = useState<string | null>(null);
@@ -407,7 +409,7 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--muted)' }}>💰 Cloud Cost:</span>
                 <span style={{ fontWeight: 600, color: 'var(--blue)' }}>
-                  {verification.infracost.totalMonthlyCost ? `${verification.infracost.totalMonthlyCost}/mo` : 'Est Ready'}
+                  {verification.infracost.totalMonthlyCost ? `${formatCost(verification.infracost.totalMonthlyCost, currency)}/mo` : 'Est Ready'}
                 </span>
               </div>
 
@@ -596,7 +598,7 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
               Projected Monthly Cost
             </div>
             <div style={{ fontSize: '18px', fontWeight: 700, color: 'var(--blue)' }}>
-              {costSummary.totalMonthlyCost || '$0.00'} <span style={{ fontSize: '11px', fontWeight: 500 }}>{costSummary.currency || 'USD'}</span>
+              {formatCost(costSummary.totalMonthlyCost, currency)} <span style={{ fontSize: '11px', fontWeight: 500 }}>{currency}</span>
             </div>
             {costSummary.apiKeyRequired && onOpenSettings && (
               <button

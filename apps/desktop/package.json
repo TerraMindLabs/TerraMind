@@ -2,7 +2,8 @@
   "name": "@terramind/desktop",
   "version": "1.0.0",
   "private": true,
-  "author": "TerraMindLabs",
+  "author": "TerraMindLabs <support@terramindlabs.com>",
+  "homepage": "https://github.com/TerraMindLabs/TerraMind",
   "description": "TerraMind Desktop App (Electron)",
   "main": "dist/main.js",
   "scripts": {
@@ -60,8 +61,10 @@
     },
     "linux": {
       "target": [
-        "AppImage"
+        "AppImage",
+        "deb"
       ],
+      "maintainer": "TerraMindLabs <support@terramindlabs.com>",
       "category": "Development",
       "icon": "../etc/favicon/web-app-manifest-512x512.png"
     }

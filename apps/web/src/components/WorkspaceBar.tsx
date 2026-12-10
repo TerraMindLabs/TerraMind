@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ArchitectureGraphModal } from './ArchitectureGraphModal';
+import { formatCost, useDisplayCurrency } from '../utils/currency';
 
 export interface SecurityFinding {
   id: string;
@@ -68,6 +69,7 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
   onOpenAudit
 }) => {
   const [workspacePath, setWorkspacePath] = useState('Workspace');
+  const currency = useDisplayCurrency();
   const [files, setFiles] = useState<WorkspaceFile[]>([]);
   const [terminalOutput, setTerminalOutput] = useState<string | null>(null);
   const [consoleOpen, setConsoleOpen] = useState(false);
@@ -208,7 +210,7 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
               color: 'var(--blue)',
               fontWeight: 600
             }}>
-              Est: {costSummary.totalMonthlyCost}/mo
+              Est: {formatCost(costSummary.totalMonthlyCost, currency)}/mo
             </span>
           )}
         </div>
@@ -807,7 +809,7 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
                           Total Projected Monthly Cloud Cost
                         </div>
                         <div style={{ fontSize: '22px', fontWeight: 700, color: 'var(--blue)', marginTop: '2px' }}>
-                          {costSummary.totalMonthlyCost} <span style={{ fontSize: '13px', fontWeight: 500 }}>{costSummary.currency}</span>
+                          {formatCost(costSummary.totalMonthlyCost, currency)} <span style={{ fontSize: '13px', fontWeight: 500 }}>{currency}</span>
                         </div>
                       </div>
 

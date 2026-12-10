@@ -156,6 +156,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [tfBinary, setTfBinary] = useState<'terraform' | 'tofu'>('terraform');
   const [sandboxMode, setSandboxMode] = useState(false);
   const [maxRetries, setMaxRetries] = useState(3);
+  const [displayCurrency, setDisplayCurrency] = useState<'USD' | 'INR'>('USD');
   const [githubToken, setGithubToken] = useState('');
   const [engineSaving, setEngineSaving] = useState(false);
   const [engineSaved, setEngineSaved] = useState(false);
@@ -241,10 +242,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           tfBinary,
           sandboxMode,
           maxSelfCorrectionRetries: maxRetries,
+          displayCurrency,
           githubToken
         })
       });
       if (res.ok) {
+        window.dispatchEvent(new CustomEvent('tm-currency-change', { detail: displayCurrency }));
         setEngineSaved(true);
         setTimeout(() => setEngineSaved(false), 3000);
       }
@@ -270,6 +273,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         if (data.tfBinary === 'tofu' || data.tfBinary === 'terraform') setTfBinary(data.tfBinary);
         if (data.sandboxMode !== undefined) setSandboxMode(Boolean(data.sandboxMode));
         if (data.maxSelfCorrectionRetries !== undefined) setMaxRetries(Number(data.maxSelfCorrectionRetries));
+        if (data.displayCurrency === 'INR' || data.displayCurrency === 'USD') setDisplayCurrency(data.displayCurrency);
         if (data.githubToken) setGithubToken(data.githubToken);
 
         // AWS Bedrock
@@ -2618,6 +2622,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onChange={(e) => setMaxRetries(Math.max(0, Math.min(3, Number(e.target.value))))}
                   style={{ padding: '7px 10px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontSize: '12.5px' }}
                 />
+              </label>
+
+              <label style={{ fontSize: '12px', color: 'var(--text)', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                Display Currency
+                <select
+                  value={displayCurrency}
+                  onChange={(e) => setDisplayCurrency(e.target.value === 'INR' ? 'INR' : 'USD')}
+                  style={{ padding: '7px 10px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontSize: '12.5px' }}
+                >
+                  <option value="USD">USD ($) — US Dollars</option>
+                  <option value="INR">INR (₹ / Rs) — Indian Rupees</option>
+                </select>
               </label>
 
               <label style={{ fontSize: '12px', color: 'var(--text)', display: 'flex', flexDirection: 'column', gap: '5px' }}>

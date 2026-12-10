@@ -26,10 +26,11 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
 }) => {
   const [showUserMenu, setShowUserMenu] = React.useState(false);
 
-  const navItems: Array<{ id: RailTab; label: string; icon: React.ReactNode }> = [
+  const navItems: Array<{ id: RailTab; label: string; shortLabel: string; icon: React.ReactNode }> = [
     {
       id: 'projects',
       label: 'Projects & Folders',
+      shortLabel: 'Projects',
       icon: (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <rect x="3" y="3" width="7" height="7" rx="1.5" />
@@ -42,6 +43,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
     {
       id: 'chats',
       label: 'Conversations & History',
+      shortLabel: 'Chat',
       icon: (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
@@ -51,6 +53,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
     {
       id: 'autopilot',
       label: 'Autopilot Project Builder',
+      shortLabel: 'Auto',
       icon: (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z" />
@@ -63,6 +66,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
     {
       id: 'agents',
       label: 'AI DevOps Architects',
+      shortLabel: 'Agents',
       icon: (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M12 2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2 2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" />
@@ -76,6 +80,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
     {
       id: 'audit',
       label: 'One-Click Fix & Validate',
+      shortLabel: 'Audit',
       icon: (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
@@ -86,6 +91,7 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
     {
       id: 'settings',
       label: 'Settings & Cloud Engines',
+      shortLabel: 'Settings',
       icon: (
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <circle cx="12" cy="12" r="3" />
@@ -135,7 +141,10 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
                 aria-label={item.label}
                 aria-current={isActive ? 'page' : undefined}
               >
-                {item.icon}
+                <span className={item.id === 'autopilot' ? 'rail-auto-icon' : undefined} style={{ display: 'inline-flex' }}>
+                  {item.icon}
+                </span>
+                <span className="rail-label">{item.shortLabel}</span>
               </button>
             </div>
           );

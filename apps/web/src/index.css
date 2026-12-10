@@ -1799,8 +1799,8 @@ textarea:focus, textarea:focus-visible {
    PRIMARY NAVIGATION RAIL & THEME PILL TOGGLE
    ======================================================== */
 .primary-rail {
-  width: 66px;
-  min-width: 66px;
+  width: 72px;
+  min-width: 72px;
   height: 100%;
   background: var(--bg);
   border-right: 1px solid var(--border);
@@ -1886,17 +1886,41 @@ textarea:focus, textarea:focus-visible {
 }
 
 .rail-icon-btn {
-  width: 44px;
-  height: 44px;
+  width: 56px;
+  height: 48px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 3px;
   border-radius: 10px;
   color: var(--muted);
   border: none;
   background: transparent;
   cursor: pointer;
   transition: color 0.15s ease, background 0.15s ease;
+}
+
+.rail-label {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.01em;
+}
+
+@keyframes tm-auto-float {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+    color: #10b981;
+  }
+  50% {
+    transform: translateY(-2px) scale(1.08);
+    color: #34d399;
+  }
+}
+
+.rail-auto-icon {
+  animation: tm-auto-float 2.2s ease-in-out infinite;
 }
 
 .rail-icon-btn:hover {

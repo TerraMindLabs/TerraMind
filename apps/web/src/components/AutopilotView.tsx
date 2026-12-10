@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { formatCost, useDisplayCurrency } from '../utils/currency';
 
 interface BestPracticeOption {
   id: string;
@@ -133,6 +134,18 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
   const [expandedLogs, setExpandedLogs] = useState<Record<string, boolean>>({});
   const [pastRuns, setPastRuns] = useState<AutopilotRun[]>([]);
   const [actionBusy, setActionBusy] = useState(false);
+  const [viewingFile, setViewingFile] = useState<{ name: string; content: string } | null>(null);
+  const currency = useDisplayCurrency();
+
+  const handleViewArtifact = async (filename: string) => {
+    try {
+      const res = await fetch(`/api/workspace/file?filename=${encodeURIComponent(filename)}`);
+      if (res.ok) {
+        const data = await res.json();
+        setViewingFile({ name: data.name || filename, content: data.content || '' });
+      }
+    } catch {}
+  };
 
   const esRef = useRef<EventSource | null>(null);
 
@@ -627,7 +640,7 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
               <div>
                 <div style={{ fontWeight: 700, fontSize: '13.5px', color: '#f59e0b' }}>🛡️ Human Approval Gate — Pre-Flight Verified</div>
                 <div style={{ fontSize: '12px', color: 'var(--text)', marginTop: '2px' }}>
-                  Plan: <strong>{manifest.planSummary || 'Ready'}</strong> · Est. Cost: <strong>{manifest.costSummary || '$0.00'}/mo</strong> · Folder: <code>{manifest.projectFolder}/</code>
+                  Plan: <strong>{manifest.planSummary || 'Ready'}</strong> · Est. Cost: <strong>{formatCost(manifest.costSummary || '0', currency)}/mo ({currency})</strong> · Folder: <code>{manifest.projectFolder}/</code>
                 </div>
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
@@ -684,9 +697,29 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
                   <div style={{ fontSize: '12px', color: 'var(--text)' }}>{task.title}</div>
 
                   {artifacts.length > 0 && (
-                    <div style={{ fontSize: '11px', color: 'var(--muted)', fontFamily: 'monospace' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11px', fontFamily: 'monospace' }}>
                       {artifacts.map((f) => (
-                        <div key={f}>📄 {f}</div>
+                        <div key={f} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', padding: '3px 6px', borderRadius: '5px', background: 'var(--bg)', border: '1px solid var(--border)' }}>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>📄 {f}</span>
+                          <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              title={`View ${f}`}
+                              onClick={() => handleViewArtifact(f)}
+                              style={{ background: 'none', border: 'none', color: '#3b82f6', cursor: 'pointer', fontSize: '11px', padding: '0 4px' }}
+                            >
+                              👁️ View
+                            </button>
+                            <a
+                              href={`/api/workspace/download?filename=${encodeURIComponent(f)}`}
+                              download
+                              title={`Download ${f}`}
+                              style={{ color: '#10b981', textDecoration: 'none', fontSize: '11px', padding: '0 4px' }}
+                            >
+                              ⬇️
+                            </a>
+                          </div>
+                        </div>
                       ))}
                     </div>
                   )}
@@ -732,15 +765,59 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
               <div style={{ fontSize: '13px', fontWeight: 600 }}>
                 ✅ Autopilot completed! All generated files are saved in <code>{manifest.projectFolder}/</code>.
               </div>
-              <button
-                type="button"
-                onClick={onOpenWorkspaceAudit}
-                style={{ padding: '7px 14px', borderRadius: '7px', border: 'none', background: '#10b981', color: '#fff', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
-              >
-                Open in Workspace &amp; Audit
-              </button>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {manifest.projectFolder && (
+                  <a
+                    href={`/api/workspace/download-zip?folder=${encodeURIComponent(manifest.projectFolder)}`}
+                    download
+                    style={{ padding: '7px 14px', borderRadius: '7px', border: '1px solid #10b981', background: 'var(--side)', color: '#10b981', fontSize: '12px', fontWeight: 700, textDecoration: 'none' }}
+                  >
+                    📦 Download Project (.zip)
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={onOpenWorkspaceAudit}
+                  style={{ padding: '7px 14px', borderRadius: '7px', border: 'none', background: '#10b981', color: '#fff', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Open in Workspace &amp; Audit
+                </button>
+              </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* File Preview Modal */}
+      {viewingFile && (
+        <div
+          onClick={() => setViewingFile(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ background: 'var(--side)', border: '1px solid var(--border)', borderRadius: '10px', width: '100%', maxWidth: '760px', padding: '18px', display: 'flex', flexDirection: 'column', gap: '12px' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong style={{ fontSize: '14px', fontFamily: 'monospace' }}>📄 {viewingFile.name}</strong>
+              <button type="button" onClick={() => setViewingFile(null)} style={{ background: 'none', border: 'none', color: 'var(--muted)', cursor: 'pointer', fontSize: '16px' }}>✕</button>
+            </div>
+            <pre style={{ margin: 0, padding: '12px', borderRadius: '8px', background: 'var(--bg)', border: '1px solid var(--border)', fontFamily: 'JetBrains Mono, monospace', fontSize: '12px', maxHeight: '60vh', overflow: 'auto', whiteSpace: 'pre-wrap' }}>
+              {viewingFile.content}
+            </pre>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <a
+                href={`/api/workspace/download?filename=${encodeURIComponent(viewingFile.name)}`}
+                download
+                style={{ padding: '6px 12px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', textDecoration: 'none', fontSize: '12px' }}
+              >
+                ⬇️ Download
+              </a>
+              <button type="button" onClick={() => setViewingFile(null)} style={{ padding: '6px 14px', borderRadius: '6px', border: 'none', background: '#2563eb', color: '#fff', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}>
+                Close
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

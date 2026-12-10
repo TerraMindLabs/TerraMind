@@ -20,7 +20,8 @@ const stagePkg = {
   name: 'terramind',
   version: pkg.version || '1.0.0',
   description: pkg.description,
-  author: pkg.author || 'TerraMindLabs',
+  author: pkg.author || 'TerraMindLabs <support@terramindlabs.com>',
+  homepage: pkg.homepage || 'https://github.com/TerraMindLabs/TerraMind',
   main: 'dist/main.js'
 };
 fs.writeFileSync(path.join(stageDir, 'package.json'), JSON.stringify(stagePkg, null, 2));
@@ -56,6 +57,7 @@ const builderConfig = {
   },
   linux: {
     target: ['AppImage', 'deb'],
+    maintainer: 'TerraMindLabs <support@terramindlabs.com>',
     category: 'Development',
     icon: path.join(rootDir, 'apps/etc/favicon/web-app-manifest-512x512.png')
   }
