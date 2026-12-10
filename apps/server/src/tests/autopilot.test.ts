@@ -80,6 +80,17 @@ describe('Autopilot Orchestrator & State Machine Tests', () => {
     assert.equal(plan.tasks[2].agent_id, 'k8s-gitops-engineer');
     assert.equal(plan.tasks[2].status, 'skipped');
     assert.equal(plan.manifest.selectedOptions.state_structure, 'modular_remote');
+
+    const runId2 = `ap-skip1-${randomUUID().slice(0, 6)}`;
+    createAutopilotRun({
+      id: runId2,
+      prompt: 'Create an AWS 3-tier VPC',
+      status: 'questions_ready',
+      questionsJson: JSON.stringify(questions)
+    });
+    const plan2 = buildExecutionPlan(runId2, { answers: { cicd_strategy: '__skip__' } });
+    assert.equal(plan2.tasks[3].agent_id, 'cicd-pipeline-engineer');
+    assert.equal(plan2.tasks[3].status, 'skipped');
   });
 
   test('4. Approval gate transitions awaiting_approval -> completed on skipApply', async () => {

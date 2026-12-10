@@ -314,6 +314,31 @@ function extractCodeBlocks(markdown: string): Array<{ filename: string; content:
   while ((m = regex.exec(markdown)) !== null) {
     const code = m[1];
     if (!code?.trim()) continue;
+
+    // Split multi-file blocks if a smaller model lumped multiple files into one code block
+    const fileHeaderRegex = /^(?:#|\/\/|\/\*|<!--)\s*([a-zA-Z0-9_\-\.\/]+\.(?:tf|yaml|yml|json|hcl|sh))(?:\s*\(.*?\))?\s*$/i;
+    const blockLines = code.split('\n');
+    const splitIndices: Array<{ lineIndex: number; filename: string }> = [];
+    for (let j = 0; j < blockLines.length; j++) {
+      const matchHeader = blockLines[j].trim().match(fileHeaderRegex);
+      if (matchHeader) {
+        splitIndices.push({ lineIndex: j, filename: matchHeader[1].trim() });
+      }
+    }
+
+    if (splitIndices.length > 1) {
+      for (let s = 0; s < splitIndices.length; s++) {
+        const startLine = splitIndices[s].lineIndex;
+        const endLine = s + 1 < splitIndices.length ? splitIndices[s + 1].lineIndex : blockLines.length;
+        const chunk = blockLines.slice(startLine, endLine).join('\n').trim();
+        const fName = splitIndices[s].filename;
+        if (chunk && !files.some((f) => f.filename === fName)) {
+          files.push({ filename: fName, content: chunk });
+        }
+      }
+      continue;
+    }
+
     const firstLine = code.trim().split('\n')[0].trim();
     const match = firstLine.match(/^(?:#|\/\/)\s*([a-zA-Z0-9_\-\.\/]+\.[a-zA-Z0-9]+)/);
     let filename = match ? match[1].trim() : '';
@@ -380,9 +405,25 @@ export function buildExecutionPlan(
   const questions: BestPracticeQuestion[] = JSON.parse(run.questions_json || '[]');
   const resolvedAnswers: Record<string, string> = {};
 
+  const skippedDomains = new Set<string>();
   for (const q of questions) {
-    const chosen = !options.skipAll && options.answers?.[q.id] ? options.answers[q.id] : q.recommendedOptionId;
-    resolvedAnswers[q.id] = chosen;
+    const rawChoice = options.answers?.[q.id];
+    if (!options.skipAll && rawChoice === '__skip__') {
+      resolvedAnswers[q.id] = '__skip__';
+      const catLower = `${q.id} ${q.category}`.toLowerCase();
+      if (catLower.includes('cicd') || catLower.includes('ci/cd') || catLower.includes('pipeline')) {
+        skippedDomains.add('cicd-pipeline-engineer');
+      } else if (catLower.includes('k8s') || catLower.includes('kubernetes') || catLower.includes('container')) {
+        skippedDomains.add('k8s-gitops-engineer');
+      } else if (catLower.includes('finops') || catLower.includes('cost')) {
+        skippedDomains.add('finops-optimizer');
+      } else {
+        resolvedAnswers[q.id] = q.recommendedOptionId;
+      }
+    } else {
+      const chosen = !options.skipAll && rawChoice ? rawChoice : q.recommendedOptionId;
+      resolvedAnswers[q.id] = chosen;
+    }
   }
 
   const detected = detectCloudAndK8s(run.prompt);
@@ -419,19 +460,19 @@ export function buildExecutionPlan(
       agentId: 'finops-optimizer',
       stepOrder: 2,
       title: 'FinOps Cost Analysis & Rightsizing Optimization',
-      status: 'pending' as const
+      status: skippedDomains.has('finops-optimizer') ? ('skipped' as const) : ('pending' as const)
     },
     {
       agentId: 'k8s-gitops-engineer',
       stepOrder: 3,
       title: 'Kubernetes & GitOps Manifests',
-      status: detected.usesKubernetes ? ('pending' as const) : ('skipped' as const)
+      status: detected.usesKubernetes && !skippedDomains.has('k8s-gitops-engineer') ? ('pending' as const) : ('skipped' as const)
     },
     {
       agentId: 'cicd-pipeline-engineer',
       stepOrder: 4,
       title: 'CI/CD Pipeline & Security Gate Workflow',
-      status: 'pending' as const
+      status: skippedDomains.has('cicd-pipeline-engineer') ? ('skipped' as const) : ('pending' as const)
     }
   ];
 
@@ -486,13 +527,30 @@ export async function executeRun(runId: string, aiConfig?: AutopilotAiConfig): P
         if (task.agent_id === 'terraform-devops-expert') {
           logTask(task.id, task.agent_id, `Generating ${manifest.cloudProvider.toUpperCase()} Terraform code in ${manifest.projectFolder}/...`);
           const userPrompt =
+            `AUTOPILOT EXECUTION MODE (DO NOT ASK QUESTIONS — GENERATE ALL FILES NOW).\n` +
             `Build the complete Terraform configuration for: "${run.prompt}".\n` +
-            `Target folder: ${manifest.projectFolder}/ (put exact path on line 1 of each code block, e.g. # ${manifest.projectFolder}/main.tf).\n` +
+            `Target folder: ${manifest.projectFolder}/ (put exact path on line 1 of each separate code block).\n` +
             `Selected architecture decisions: ${JSON.stringify(manifest.selectedOptions)}.\n` +
-            `Generate providers.tf, variables.tf, main.tf, outputs.tf immediately.`;
+            `You MUST output 4 separate code blocks: # ${manifest.projectFolder}/providers.tf, # ${manifest.projectFolder}/variables.tf, # ${manifest.projectFolder}/main.tf (with real resource blocks!), and # ${manifest.projectFolder}/outputs.tf.`;
 
           const llmOut = await invokeLlmOnce(sysPrompt, userPrompt, aiConfig);
-          const blocks = extractCodeBlocks(llmOut);
+          let blocks = extractCodeBlocks(llmOut);
+
+          // Ensure main.tf / actual resource blocks were generated (common issue with smaller local models)
+          const hasResources = blocks.some((b) => b.content.includes('resource "') || b.content.includes('module "'));
+          if (!hasResources) {
+            logTask(task.id, task.agent_id, 'No resource blocks detected yet — requesting main.tf, variables.tf, and outputs.tf...');
+            const followUp =
+              `You only output providers/boilerplate without actual infrastructure resources. ` +
+              `Immediately output separate complete code blocks for # ${manifest.projectFolder}/variables.tf, # ${manifest.projectFolder}/main.tf (with real Terraform resource blocks for "${run.prompt}"), and # ${manifest.projectFolder}/outputs.tf.`;
+            const followOut = await invokeLlmOnce(sysPrompt, followUp, aiConfig);
+            const extraBlocks = extractCodeBlocks(followOut);
+            for (const eb of extraBlocks) {
+              if (!blocks.some((b) => b.filename === eb.filename)) {
+                blocks.push(eb);
+              }
+            }
+          }
           for (const b of blocks) {
             const w = await writeWorkspaceFile(b.filename, b.content, { skipVerify: true, projectDir: manifest.projectFolder });
             artifacts.push(w.relPath);

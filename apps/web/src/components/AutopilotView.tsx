@@ -540,40 +540,80 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '12px' }}>
-            {questions.map((q) => (
-              <div key={q.id} style={{ background: 'var(--side)', border: '1px solid var(--border)', borderRadius: '10px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <div style={{ fontSize: '11px', fontWeight: 700, color: '#3b82f6', textTransform: 'uppercase' }}>{q.category}</div>
-                <div style={{ fontSize: '13.5px', fontWeight: 600 }}>{q.question}</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  {q.options.map((opt) => {
-                    const selected = answers[q.id] === opt.id;
-                    const isRec = q.recommendedOptionId === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setAnswers((prev) => ({ ...prev, [q.id]: opt.id }))}
-                        style={{
-                          textAlign: 'left',
-                          padding: '8px 10px',
-                          borderRadius: '7px',
-                          border: selected ? '1.5px solid #10b981' : '1px solid var(--border)',
-                          background: selected ? 'rgba(16,185,129,0.1)' : 'var(--bg)',
-                          color: 'var(--text)',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12.5px', fontWeight: 600 }}>
-                          <span>{opt.label}</span>
-                          {isRec && <span style={{ fontSize: '10px', color: '#10b981', fontWeight: 700 }}>★ Recommended</span>}
-                        </div>
-                        {opt.description && <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>{opt.description}</div>}
-                      </button>
-                    );
-                  })}
+            {questions.map((q) => {
+              const isSkipped = answers[q.id] === '__skip__';
+              return (
+                <div
+                  key={q.id}
+                  style={{
+                    background: 'var(--side)',
+                    border: '1px solid var(--border)',
+                    borderRadius: '10px',
+                    padding: '14px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                    opacity: isSkipped ? 0.65 : 1
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#3b82f6', textTransform: 'uppercase' }}>{q.category}</div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAnswers((prev) => ({
+                          ...prev,
+                          [q.id]: isSkipped ? q.recommendedOptionId : '__skip__'
+                        }))
+                      }
+                      style={{
+                        padding: '2px 8px',
+                        borderRadius: '5px',
+                        border: '1px solid var(--border)',
+                        background: isSkipped ? 'rgba(245,158,11,0.14)' : 'var(--bg)',
+                        color: isSkipped ? '#f59e0b' : 'var(--muted)',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {isSkipped ? 'Skipped · Undo' : 'Skip'}
+                    </button>
+                  </div>
+                  <div style={{ fontSize: '13.5px', fontWeight: 600 }}>{q.question}</div>
+                  {!isSkipped && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      {q.options.map((opt) => {
+                        const selected = answers[q.id] === opt.id;
+                        const isRec = q.recommendedOptionId === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setAnswers((prev) => ({ ...prev, [q.id]: opt.id }))}
+                            style={{
+                              textAlign: 'left',
+                              padding: '8px 10px',
+                              borderRadius: '7px',
+                              border: selected ? '1.5px solid #10b981' : '1px solid var(--border)',
+                              background: selected ? 'rgba(16,185,129,0.1)' : 'var(--bg)',
+                              color: 'var(--text)',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12.5px', fontWeight: 600 }}>
+                              <span>{opt.label}</span>
+                              {isRec && <span style={{ fontSize: '10px', color: '#10b981', fontWeight: 700 }}>★ Recommended</span>}
+                            </div>
+                            {opt.description && <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>{opt.description}</div>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -623,7 +663,14 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
                 <div key={task.id} style={{ background: 'var(--side)', border: '1px solid var(--border)', borderRadius: '10px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <img src={theme === 'dark' ? meta.darkIcon : meta.icon} alt={meta.name} style={{ width: '28px', height: '28px', borderRadius: '6px', objectFit: 'contain' }} />
+                      <img
+                        src={theme === 'dark' ? meta.darkIcon : meta.icon}
+                        alt=""
+                        onError={(e) => {
+                          (e.target as HTMLElement).style.display = 'none';
+                        }}
+                        style={{ width: '28px', height: '28px', borderRadius: '6px', objectFit: 'contain' }}
+                      />
                       <div>
                         <div style={{ fontSize: '13px', fontWeight: 700 }}>{meta.name}</div>
                         <div style={{ fontSize: '11px', color: 'var(--muted)' }}>{meta.role}</div>
