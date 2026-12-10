@@ -602,13 +602,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleStartOllamaServer = async () => {
     setStartingOllama(true);
-    setOllamaStatusMsg('Launching local Ollama daemon on 0.0.0.0:11434...');
+    setOllamaStatusMsg('Checking Ollama & starting daemon on 0.0.0.0:11434 (auto-installing if missing)...');
     try {
       const res = await fetch('/api/ollama/start', { method: 'POST' });
       const data = await res.json();
       if (data.online || data.running || data.success) {
         setOllamaOnline(true);
-        setOllamaStatusMsg('✓ Ollama daemon is active and listening on port 11434!');
+        setOllamaStatusMsg(
+          data.installedNow
+            ? '✓ Ollama installed & daemon started on port 11434!'
+            : '✓ Ollama daemon is active and listening on port 11434!'
+        );
         const mRes = await fetch('/api/models');
         const mData = await mRes.json();
         setInstalledModels(mData.localModels || []);

@@ -61,7 +61,7 @@ interface WorkspaceBarProps {
 }
 
 export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
-  ollamaOnline,
+  ollamaOnline: _ollamaOnline,
   onOllamaStatusChange,
   onFixWithAi,
   onOpenSettings,
@@ -69,11 +69,8 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
 }) => {
   const [workspacePath, setWorkspacePath] = useState('Workspace');
   const [files, setFiles] = useState<WorkspaceFile[]>([]);
-  const selectedTargetFile = '';
-  const [isRunning, setIsRunning] = useState(false);
   const [terminalOutput, setTerminalOutput] = useState<string | null>(null);
   const [consoleOpen, setConsoleOpen] = useState(false);
-  const [activeAction, setActiveAction] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<'verification' | 'findings' | 'validation' | 'cost' | 'terminal'>('terminal');
   const [verificationResult, setVerificationResult] = useState<FileVerificationResult | null>(null);
@@ -148,102 +145,6 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
     return () => clearInterval(interval);
   }, []);
 
-  const handleRunCommand = async (action: 'init' | 'fmt' | 'validate' | 'plan' | 'tfsec' | 'infracost' | 'verify') => {
-    setIsRunning(true);
-    setActiveAction(action);
-    setConsoleOpen(true);
-
-    const targetLabel = selectedTargetFile ? `[${selectedTargetFile}]` : '[All Files]';
-    const actionLabels: Record<string, string> = {
-      fmt: `terraform fmt ${targetLabel}`,
-      validate: `terraform validate ${targetLabel}`,
-      plan: `terraform plan speculative ${targetLabel}`,
-      init: 'terraform init -backend=false',
-      tfsec: `tfsec static security scanner ${targetLabel}`,
-      infracost: 'infracost cloud cost breakdown',
-      verify: `Full Pre-Flight Verification Gate ${targetLabel}`
-    };
-
-    setTerminalOutput(`$ ${actionLabels[action] || action} ...\nExecuting on workspace: ${workspacePath} ...\n`);
-
-    try {
-      const res = await fetch('/api/workspace/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, targetFile: selectedTargetFile || undefined })
-      });
-      const data = await res.json();
-
-      setTerminalOutput(
-        `$ ${actionLabels[action] || action}\n` +
-        `----------------------------------------\n` +
-        (data.output || (data.success ? 'Execution finished cleanly.' : 'Execution completed.'))
-      );
-
-      if (action === 'verify' && data.verification) {
-        setVerificationResult(data.verification);
-        setSecurityFindings(data.verification.tfsec.findings || []);
-        setValidationFindings(data.verification.validate.diagnostics || []);
-        setCostSummary(data.verification.infracost || null);
-        setActiveTab('verification');
-      } else if (action === 'tfsec') {
-        const findings: SecurityFinding[] = data.findings || [];
-        setSecurityFindings(findings);
-        if (findings.length > 0) {
-          setActiveTab('findings');
-        } else {
-          setActiveTab('terminal');
-        }
-      } else if (action === 'validate') {
-        const valFindings: ValidationFinding[] = data.validationFindings || [];
-        setValidationFindings(valFindings);
-        if (valFindings.length > 0) {
-          setActiveTab('validation');
-        } else {
-          setActiveTab('terminal');
-        }
-      } else if (action === 'infracost') {
-        if (data.costSummary) {
-          setCostSummary(data.costSummary);
-          setActiveTab('cost');
-        } else {
-          setActiveTab('terminal');
-        }
-      } else {
-        setActiveTab('terminal');
-      }
-
-      fetchWorkspace();
-    } catch (e: any) {
-      setTerminalOutput(`Error executing ${action}: ${e.message}`);
-      setActiveTab('terminal');
-    } finally {
-      setIsRunning(false);
-    }
-  };
-
-  const handleStartOllama = async () => {
-    setIsRunning(true);
-    setConsoleOpen(true);
-    setActiveTab('terminal');
-    setTerminalOutput('$ ollama serve ...\nAttempting to launch local Ollama background server on port 11434...\n');
-
-    try {
-      const res = await fetch('/api/ollama/start', { method: 'POST' });
-      const data = await res.json();
-      if (data.online) {
-        onOllamaStatusChange(true);
-        setTerminalOutput(`[OK] Ollama server is active and listening on http://127.0.0.1:11434/`);
-      } else {
-        setTerminalOutput(`[Notice] Attempted background launch. Check terminal or ensure 'ollama' is installed.`);
-      }
-    } catch (e: any) {
-      setTerminalOutput(`Error starting Ollama: ${e.message}`);
-    } finally {
-      setIsRunning(false);
-    }
-  };
-
   const totalIssuesCount = securityFindings.length + validationFindings.length;
 
   return (
@@ -298,7 +199,7 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
             </span>
           )}
 
-          {costSummary?.totalMonthlyCost && (
+          {costSummary?.totalMonthlyCost && costSummary.totalMonthlyCost !== '$0.00' && (
             <span style={{
               fontSize: '11.5px',
               padding: '2px 8px',
@@ -313,12 +214,11 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
         </div>
 
         <div className="workspace-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          {/* Quick link to One-Click Fix & Validate Sidebar */}
           {onOpenAudit && (
             <button
               className="ws-action-btn"
               onClick={onOpenAudit}
-              title="Open One-Click Fix & Validate Quality Gate panel in sidebar"
+              title="Open Fix & Validate tools in the left sidebar"
               style={{
                 padding: '4px 10px',
                 borderRadius: '5px',
@@ -333,37 +233,14 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
                 gap: '5px'
               }}
             >
-              <span>🛡️</span> One-Click Fix & Validate
+              <span>🛡️</span> Audit
             </button>
           )}
-
-          {/* Infracost Button */}
-          <button
-            className="ws-action-btn"
-            onClick={() => handleRunCommand('infracost')}
-            disabled={isRunning}
-            title="Run Infracost to estimate cloud expenditure"
-            style={{
-              padding: '4px 10px',
-              borderRadius: '5px',
-              border: '1px solid var(--border)',
-              background: 'var(--bg)',
-              color: 'var(--text)',
-              cursor: isRunning ? 'not-allowed' : 'pointer',
-              fontSize: '11.5px',
-              fontWeight: 500,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '4px'
-            }}
-          >
-            <span>💰</span> Infracost
-          </button>
 
           <button
             className="ws-action-btn"
             onClick={handleOpenGraphPreview}
-            title="Preview resource dependency graph from workspace"
+            title="Preview visual resource dependency graph"
             style={{
               padding: '4px 10px',
               borderRadius: '5px',
@@ -378,13 +255,13 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
               gap: '4px'
             }}
           >
-            <span>🗺️</span> Architecture
+            <span>🗺️</span> Graph
           </button>
 
           <button
             className="ws-action-btn"
             onClick={() => { setPrResult(null); setPrModalOpen(true); }}
-            title="Create Git branch, commit validated IaC, and open PR with Trivy + Infracost summary"
+            title="Create Git branch, commit validated IaC, and open PR"
             style={{
               padding: '4px 10px',
               borderRadius: '5px',
@@ -399,62 +276,43 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
               gap: '4px'
             }}
           >
-            <span>🔀</span> GitOps PR
+            <span>🔀</span> PR
           </button>
 
-          {!ollamaOnline && (
+          {(consoleOpen || totalIssuesCount > 0) && (
             <button
-              className="ws-action-btn highlight"
-              onClick={handleStartOllama}
-              disabled={isRunning}
-              title="Launch Ollama background daemon on port 11434"
+              className="ws-action-btn toggle-console"
+              onClick={() => setConsoleOpen(!consoleOpen)}
+              title="Toggle CLI Console & Findings"
               style={{
-                padding: '4px 9px',
+                padding: '4px 10px',
                 borderRadius: '5px',
-                border: '1px solid #10b981',
-                background: 'rgba(16, 185, 129, 0.1)',
-                color: '#10b981',
-                cursor: isRunning ? 'not-allowed' : 'pointer',
+                border: '1px solid var(--border)',
+                background: totalIssuesCount > 0 ? 'rgba(239, 68, 68, 0.12)' : 'var(--hover)',
+                color: totalIssuesCount > 0 ? '#ef4444' : 'var(--text)',
+                cursor: 'pointer',
                 fontSize: '11.5px',
-                fontWeight: 600
+                fontWeight: 600,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
               }}
             >
-              🚀 Start Ollama
+              {consoleOpen ? '▼ Console' : '▲ Console'}
+              {totalIssuesCount > 0 && (
+                <span style={{
+                  background: '#ef4444',
+                  color: '#fff',
+                  fontSize: '10px',
+                  borderRadius: '10px',
+                  padding: '0 5px',
+                  lineHeight: '16px'
+                }}>
+                  {totalIssuesCount}
+                </span>
+              )}
             </button>
           )}
-
-          <button
-            className="ws-action-btn toggle-console"
-            onClick={() => setConsoleOpen(!consoleOpen)}
-            title="Toggle Terraform CLI Console & Findings"
-            style={{
-              padding: '4px 10px',
-              borderRadius: '5px',
-              border: '1px solid var(--border)',
-              background: totalIssuesCount > 0 ? 'rgba(239, 68, 68, 0.12)' : 'var(--hover)',
-              color: totalIssuesCount > 0 ? '#ef4444' : 'var(--text)',
-              cursor: 'pointer',
-              fontSize: '11.5px',
-              fontWeight: 600,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px'
-            }}
-          >
-            {consoleOpen ? '▼ Console' : '▲ Console'}
-            {totalIssuesCount > 0 && (
-              <span style={{
-                background: '#ef4444',
-                color: '#fff',
-                fontSize: '10px',
-                borderRadius: '10px',
-                padding: '0 5px',
-                lineHeight: '16px'
-              }}>
-                {totalIssuesCount}
-              </span>
-            )}
-          </button>
         </div>
       </div>
 
@@ -567,7 +425,7 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
                   cursor: 'pointer'
                 }}
               >
-                💻 Terminal Output{activeAction ? ` (${activeAction})` : ''}
+                💻 Terminal Output
               </button>
             </div>
 

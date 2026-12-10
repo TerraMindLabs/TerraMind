@@ -82852,10 +82852,25 @@ async function isOllamaInstalled() {
     return { installed: false };
   }
 }
-function startOllamaDaemon() {
+function startOllamaDaemon(skipAutoInstall = false) {
   return new Promise(async (resolve) => {
     if (await isOllamaRunning()) {
       return resolve({ success: true, running: true });
+    }
+    if (!skipAutoInstall) {
+      const check = await isOllamaInstalled();
+      if (!check.installed && !check.muslIncompatible) {
+        const inst = await installOllama((line) => {
+          if (line.trim()) console.log(`[Ollama Auto-Install] ${line.trim()}`);
+        });
+        const running = await isOllamaRunning();
+        return resolve({
+          success: inst.success || running,
+          running,
+          installedNow: inst.success,
+          error: inst.error
+        });
+      }
     }
     try {
       let stderrOutput = "";
@@ -83034,7 +83049,7 @@ function installOllama(onLog) {
           }
           if (attempts >= 10) {
             clearInterval(interval);
-            await startOllamaDaemon();
+            await startOllamaDaemon(true);
             const finalCheck = await isOllamaRunning();
             if (finalCheck) {
               onLog(">>> \u2713 Ollama daemon started successfully!\n");
@@ -84706,6 +84721,20 @@ async function writeWorkspaceFile(filename, content, options) {
     validateOutput: verification?.validate.success ? "Success (Configuration is valid)" : "Validation issues detected",
     verification
   };
+}
+async function deleteWorkspaceFile(filename) {
+  await ensureWorkspace();
+  if (!filename || filename.includes("..") || filename.includes("/../") || filename.includes("\\..\\")) {
+    throw new Error("Access denied: target path escapes workspace");
+  }
+  const cleanRelPath = filename.replace(/^[\\\/]+/, "");
+  const targetPath = import_path3.default.resolve(WORKSPACE_PATH, cleanRelPath);
+  const normalizedWs = import_path3.default.resolve(WORKSPACE_PATH);
+  if (targetPath.toLowerCase() === normalizedWs.toLowerCase() || !targetPath.toLowerCase().startsWith((normalizedWs + import_path3.default.sep).toLowerCase())) {
+    throw new Error("Access denied: target path escapes workspace");
+  }
+  await import_promises.default.unlink(targetPath);
+  return { deleted: cleanRelPath };
 }
 async function runTerraformCommand(action, targetFile) {
   await ensureWorkspace();
@@ -87693,6 +87722,21 @@ async function workspaceRoutes(fastify2) {
     } catch (err) {
       fastify2.log.error(err);
       return reply.status(500).send({ error: "Failed to run verification gate" });
+    }
+  });
+  fastify2.delete("/api/workspace/file", async (request, reply) => {
+    const body = request.body || {};
+    const query = request.query || {};
+    const filename = body.filename || query.filename;
+    if (!filename) {
+      return reply.status(400).send({ error: "filename is required" });
+    }
+    try {
+      const result = await deleteWorkspaceFile(filename);
+      return { success: true, ...result };
+    } catch (err) {
+      fastify2.log.error(err);
+      return reply.status(500).send({ error: err.message || "Failed to delete workspace file" });
     }
   });
   fastify2.post("/api/workspace/save", async (request, reply) => {

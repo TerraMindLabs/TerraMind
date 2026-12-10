@@ -1283,7 +1283,7 @@ function App() {
                   type="button"
                   className="breadcrumb-item clickable"
                   onClick={() => handleSelectProject('')}
-                  title="Switch to Global workspace (no project segregation)"
+                  title="Switch to Default Workspace (root workspace)"
                   style={{
                     background: 'none',
                     border: 'none',
@@ -1319,10 +1319,10 @@ function App() {
               </>
             ) : (
               <>
-                <span className="breadcrumb-item" title="Global Workspace: Quick chats without project segregation">
-                  <span style={{ fontSize: '12px' }}>🌐</span>
+                <span className="breadcrumb-item" title="Default Workspace: Quick chats in root workspace">
+                  <span style={{ fontSize: '12px' }}>📁</span>
                   <span className="breadcrumb-text" style={{ fontWeight: 600, color: 'var(--text)' }}>
-                    Global Workspace
+                    Default Workspace
                   </span>
                 </span>
                 <span className="breadcrumb-separator">/</span>
@@ -1334,11 +1334,15 @@ function App() {
               className="breadcrumb-item"
               title={`Agent: ${currentAgent.name} (${currentAgent.role})`}
             >
-              <img
-                src={getAgentIcon(currentAgent, theme)}
-                alt={currentAgent.name}
-                style={{ width: '14px', height: '14px', objectFit: 'contain', borderRadius: '3px' }}
-              />
+              {currentAgent.id === 'auto' ? (
+                <span style={{ fontSize: '12px' }}>✨</span>
+              ) : (
+                <img
+                  src={getAgentIcon(currentAgent, theme)}
+                  alt={currentAgent.name}
+                  style={{ width: '14px', height: '14px', objectFit: 'contain', borderRadius: '3px' }}
+                />
+              )}
               <span className="breadcrumb-text">{currentAgent.name}</span>
             </span>
 

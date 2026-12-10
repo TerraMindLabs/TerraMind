@@ -787,6 +787,24 @@ export async function writeWorkspaceFile(
   };
 }
 
+export async function deleteWorkspaceFile(filename: string): Promise<{ deleted: string }> {
+  await ensureWorkspace();
+  if (!filename || filename.includes('..') || filename.includes('/../') || filename.includes('\\..\\')) {
+    throw new Error('Access denied: target path escapes workspace');
+  }
+  const cleanRelPath = filename.replace(/^[\\\/]+/, '');
+  const targetPath = path.resolve(WORKSPACE_PATH, cleanRelPath);
+  const normalizedWs = path.resolve(WORKSPACE_PATH);
+  if (
+    targetPath.toLowerCase() === normalizedWs.toLowerCase() ||
+    !targetPath.toLowerCase().startsWith((normalizedWs + path.sep).toLowerCase())
+  ) {
+    throw new Error('Access denied: target path escapes workspace');
+  }
+  await fs.unlink(targetPath);
+  return { deleted: cleanRelPath };
+}
+
 export async function runTerraformCommand(
   action: 'init' | 'fmt' | 'validate' | 'plan' | 'trivy' | 'tfsec' | 'infracost' | 'verify',
   targetFile?: string

@@ -181,6 +181,33 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [editingFile, setEditingFile] = useState<{ name: string; content: string; isNew?: boolean } | null>(null);
   const [savingFile, setSavingFile] = useState(false);
   const [fileSaveMsg, setFileSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [selectedFolder, setSelectedFolder] = useState<string>('');
+  const [deletedFiles, setDeletedFiles] = useState<string[]>([]);
+
+  const visibleWorkspaceFiles = workspaceFiles.filter((f) => !deletedFiles.includes(f.name));
+  const detectedFolders = Array.from(
+    new Set(
+      visibleWorkspaceFiles
+        .map((f) => (f.name.includes('/') ? f.name.split('/')[0] : ''))
+        .filter(Boolean)
+    )
+  ).sort();
+  const folderFilteredFiles = selectedFolder
+    ? visibleWorkspaceFiles.filter((f) => f.name.startsWith(`${selectedFolder}/`))
+    : visibleWorkspaceFiles;
+
+  const handleDeleteWorkspaceFile = async (filename: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    try {
+      const res = await fetch(`/api/workspace/file?filename=${encodeURIComponent(filename)}`, {
+        method: 'DELETE'
+      });
+      if (res.ok) {
+        setDeletedFiles((prev) => (prev.includes(filename) ? prev : [...prev, filename]));
+        if (editingFile?.name === filename) setEditingFile(null);
+      }
+    } catch {}
+  };
 
   const handleOpenFile = async (f: WorkspaceFile) => {
     setFileSaveMsg(null);
@@ -813,7 +840,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
 
 
-        {/* 3. Terraform Workspace Files Section */}
+        {/* 3. Workspace Files Section */}
         <div
           className={`collapsible-header ${filesOpen ? 'open' : ''}`}
           onClick={() => setFilesOpen(!filesOpen)}
@@ -822,17 +849,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <path d="M9 18l6-6-6-6" />
             </svg>
-            <span>Workspace Files ({workspaceFiles.length})</span>
+            <span>Workspace Files ({folderFilteredFiles.length})</span>
           </div>
           <button
             type="button"
-            title="Create new file in workspace"
+            title="Create new file or project folder"
             style={{ fontSize: '11px', color: 'var(--blue, #3b82f6)', fontWeight: 600, background: 'none', border: 'none', cursor: 'pointer' }}
             onClick={(e) => {
               e.stopPropagation();
               setFilesOpen(true);
               setFileSaveMsg(null);
-              setEditingFile({ name: 'Project-1/main.tf', content: '', isNew: true });
+              const prefix = selectedFolder || 'Project-1';
+              setEditingFile({ name: `${prefix}/main.tf`, content: '', isNew: true });
             }}
           >
             + New
@@ -840,25 +868,79 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {filesOpen && (
-          <div className="section-items">
-            {workspaceFiles.length === 0 ? (
+          <div className="section-items" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            {detectedFolders.length > 0 && (
+              <div style={{ padding: '2px 6px 4px' }}>
+                <select
+                  value={selectedFolder}
+                  onChange={(e) => setSelectedFolder(e.target.value)}
+                  title="Filter files by project folder"
+                  style={{
+                    width: '100%',
+                    padding: '5px 8px',
+                    borderRadius: '6px',
+                    border: '1px solid var(--border)',
+                    background: 'var(--bg)',
+                    color: 'var(--text)',
+                    fontSize: '11.5px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <option value="">📁 All Project Folders ({visibleWorkspaceFiles.length})</option>
+                  {detectedFolders.map((folder) => (
+                    <option key={folder} value={folder}>
+                      📂 {folder}/
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {folderFilteredFiles.length === 0 ? (
               <div className="sidebar-empty-state">
                 No workspace files yet
               </div>
             ) : (
-              workspaceFiles.map((f) => (
-                <button
-                  key={f.name}
-                  className="row"
-                  style={{ fontSize: '12px', fontFamily: 'monospace', display: 'flex', alignItems: 'center', gap: '6px' }}
-                  onClick={() => handleOpenFile(f)}
-                  title={`Click to open & edit ${f.name}`}
-                >
-                  <span>📄</span>
-                  <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' }}>{f.name}</span>
-                  <span style={{ fontSize: '10px', color: 'var(--muted)' }}>Edit</span>
-                </button>
-              ))
+              folderFilteredFiles.map((f) => {
+                const displayName = selectedFolder ? f.name.slice(selectedFolder.length + 1) : f.name;
+                return (
+                  <div
+                    key={f.name}
+                    className="row"
+                    onClick={() => handleOpenFile(f)}
+                    title={`Click to open & edit ${f.name}`}
+                    style={{
+                      fontSize: '12px',
+                      fontFamily: 'monospace',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <span>📄</span>
+                    <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' }}>
+                      {displayName}
+                    </span>
+                    <button
+                      type="button"
+                      title={`Delete ${f.name}`}
+                      onClick={(e) => handleDeleteWorkspaceFile(f.name, e)}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--muted)',
+                        cursor: 'pointer',
+                        fontSize: '11px',
+                        padding: '2px 4px',
+                        borderRadius: '4px'
+                      }}
+                    >
+                      🗑️
+                    </button>
+                  </div>
+                );
+              })
             )}
           </div>
         )}
@@ -1259,24 +1341,43 @@ export const Sidebar: React.FC<SidebarProps> = ({
             )}
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-              <button
-                type="button"
-                onClick={() => {
-                  if (onSelectFile) onSelectFile(editingFile.name);
-                  setEditingFile(null);
-                }}
-                style={{
-                  padding: '7px 12px',
-                  borderRadius: '6px',
-                  border: '1px solid var(--border)',
-                  background: 'var(--bg)',
-                  color: 'var(--text)',
-                  fontSize: '12px',
-                  cursor: 'pointer'
-                }}
-              >
-                💬 Reference in Chat
-              </button>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onSelectFile) onSelectFile(editingFile.name);
+                    setEditingFile(null);
+                  }}
+                  style={{
+                    padding: '7px 12px',
+                    borderRadius: '6px',
+                    border: '1px solid var(--border)',
+                    background: 'var(--bg)',
+                    color: 'var(--text)',
+                    fontSize: '12px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  💬 Reference in Chat
+                </button>
+                {!editingFile.isNew && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteWorkspaceFile(editingFile.name)}
+                    style={{
+                      padding: '7px 12px',
+                      borderRadius: '6px',
+                      border: '1px solid rgba(239,68,68,0.4)',
+                      background: 'rgba(239,68,68,0.1)',
+                      color: '#ef4444',
+                      fontSize: '12px',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    🗑️ Delete File
+                  </button>
+                )}
+              </div>
 
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button

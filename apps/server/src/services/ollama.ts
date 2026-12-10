@@ -103,9 +103,10 @@ export async function isOllamaInstalled(): Promise<{
   }
 }
 
-export function startOllamaDaemon(): Promise<{
+export function startOllamaDaemon(skipAutoInstall = false): Promise<{
   success: boolean;
   running: boolean;
+  installedNow?: boolean;
   error?: string;
   isMuslError?: boolean;
 }> {
@@ -113,6 +114,23 @@ export function startOllamaDaemon(): Promise<{
     // If already running:
     if (await isOllamaRunning()) {
       return resolve({ success: true, running: true });
+    }
+
+    // Auto-install Ollama if binary is not present on PATH
+    if (!skipAutoInstall) {
+      const check = await isOllamaInstalled();
+      if (!check.installed && !check.muslIncompatible) {
+        const inst = await installOllama((line) => {
+          if (line.trim()) console.log(`[Ollama Auto-Install] ${line.trim()}`);
+        });
+        const running = await isOllamaRunning();
+        return resolve({
+          success: inst.success || running,
+          running,
+          installedNow: inst.success,
+          error: inst.error
+        });
+      }
     }
 
     try {
@@ -333,7 +351,7 @@ export function installOllama(onLog: (line: string) => void): Promise<{ success:
           if (attempts >= 10) {
             clearInterval(interval);
             // Try launching ollama serve once more in case it wasn't started
-            await startOllamaDaemon();
+            await startOllamaDaemon(true);
             const finalCheck = await isOllamaRunning();
             if (finalCheck) {
               onLog('>>> ✓ Ollama daemon started successfully!\n');

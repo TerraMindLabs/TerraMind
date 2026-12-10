@@ -3,6 +3,7 @@ import {
   WORKSPACE_PATH,
   listWorkspaceFiles,
   writeWorkspaceFile,
+  deleteWorkspaceFile,
   runTerraformCommand,
   verifyWorkspaceFile,
   getExecutionEnvironmentInfo
@@ -180,7 +181,22 @@ export default async function workspaceRoutes(fastify: FastifyInstance) {
     }
   });
 
-  // 3. Save code file into Terraform workspace
+  // 3b. Delete code file from workspace
+  fastify.delete('/api/workspace/file', async (request, reply) => {
+    const body = (request.body as { filename?: string }) || {};
+    const query = (request.query as { filename?: string }) || {};
+    const filename = body.filename || query.filename;
+    if (!filename) {
+      return reply.status(400).send({ error: 'filename is required' });
+    }
+    try {
+      const result = await deleteWorkspaceFile(filename);
+      return { success: true, ...result };
+    } catch (err: any) {
+      fastify.log.error(err);
+      return reply.status(500).send({ error: err.message || 'Failed to delete workspace file' });
+    }
+  });
   fastify.post('/api/workspace/save', async (request, reply) => {
     const { filename, content } = request.body as { filename: string; content: string };
     if (!filename || content === undefined) {
