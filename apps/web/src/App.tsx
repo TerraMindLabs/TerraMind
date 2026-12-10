@@ -1283,7 +1283,7 @@ function App() {
                   type="button"
                   className="breadcrumb-item clickable"
                   onClick={() => handleSelectProject('')}
-                  title="Switch to Default Workspace (root workspace)"
+                  title="Switch to Default Project (root folder)"
                   style={{
                     background: 'none',
                     border: 'none',
@@ -1319,10 +1319,10 @@ function App() {
               </>
             ) : (
               <>
-                <span className="breadcrumb-item" title="Default Workspace: Quick chats in root workspace">
+                <span className="breadcrumb-item" title="Default Project: Quick chats in root folder">
                   <span style={{ fontSize: '12px' }}>📁</span>
                   <span className="breadcrumb-text" style={{ fontWeight: 600, color: 'var(--text)' }}>
-                    Default Workspace
+                    Default Project
                   </span>
                 </span>
                 <span className="breadcrumb-separator">/</span>

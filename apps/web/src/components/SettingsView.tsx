@@ -60,6 +60,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [pullStatus, setPullStatus] = useState<string | null>(null);
   const [startingOllama, setStartingOllama] = useState(false);
   const [ollamaStatusMsg, setOllamaStatusMsg] = useState<string | null>(null);
+  const [ollamaInstallProgress, setOllamaInstallProgress] = useState<number | null>(null);
+  const [ollamaInstallLogs, setOllamaInstallLogs] = useState<string>('');
   const [ollamaConfigSaved, setOllamaConfigSaved] = useState(false);
   const [ollamaSaving, setOllamaSaving] = useState(false);
 
@@ -602,11 +604,62 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleStartOllamaServer = async () => {
     setStartingOllama(true);
-    setOllamaStatusMsg('Checking Ollama & starting daemon on 0.0.0.0:11434 (auto-installing if missing)...');
+    setOllamaInstallLogs('');
+    setOllamaInstallProgress(10);
+    setOllamaStatusMsg('Checking Ollama installation...');
     try {
+      const statusRes = await fetch('/api/ollama/status');
+      const statusData = statusRes.ok ? await statusRes.json() : { installed: true };
+
+      if (!statusData.installed && !statusData.muslIncompatible) {
+        setOllamaInstallProgress(25);
+        setOllamaStatusMsg('Installing Ollama & configuring local server...');
+        const installRes = await fetch('/api/ollama/install', { method: 'POST' });
+        if (installRes.body) {
+          const reader = installRes.body.getReader();
+          const decoder = new TextDecoder();
+          let buf = '';
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buf += decoder.decode(value, { stream: true });
+            const lines = buf.split('\n');
+            buf = lines.pop() || '';
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed.startsWith('data:')) continue;
+              const raw = trimmed.replace(/^data:\s*/, '');
+              if (raw === '[DONE]') continue;
+              try {
+                const ev = JSON.parse(raw);
+                if (ev.log) {
+                  setOllamaInstallLogs((prev) => (prev + ev.log).slice(-4000));
+                  setOllamaInstallProgress((p) => (p && p < 90 ? Math.min(90, p + 5) : p));
+                }
+                if (ev.status) setOllamaStatusMsg(ev.status);
+                if (ev.success) {
+                  setOllamaInstallProgress(100);
+                  setOllamaOnline(true);
+                  setOllamaStatusMsg('✓ Ollama installed & active on port 11434!');
+                } else if (ev.error) {
+                  setOllamaStatusMsg(`⚠️ ${ev.error}`);
+                }
+              } catch {}
+            }
+          }
+          const mRes = await fetch('/api/models');
+          const mData = await mRes.json();
+          setInstalledModels(mData.localModels || []);
+          return;
+        }
+      }
+
+      setOllamaInstallProgress(60);
+      setOllamaStatusMsg('Launching local Ollama daemon on 0.0.0.0:11434...');
       const res = await fetch('/api/ollama/start', { method: 'POST' });
       const data = await res.json();
       if (data.online || data.running || data.success) {
+        setOllamaInstallProgress(100);
         setOllamaOnline(true);
         setOllamaStatusMsg(
           data.installedNow
@@ -616,11 +669,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         const mRes = await fetch('/api/models');
         const mData = await mRes.json();
         setInstalledModels(mData.localModels || []);
-        setTimeout(() => setOllamaStatusMsg(null), 4000);
+        setTimeout(() => {
+          setOllamaStatusMsg(null);
+          setOllamaInstallProgress(null);
+        }, 4000);
       } else {
+        setOllamaInstallProgress(null);
         setOllamaStatusMsg(`⚠️ ${data.error || 'Failed to start Ollama. Make sure Ollama is installed on this system.'}`);
       }
     } catch (err: any) {
+      setOllamaInstallProgress(null);
       setOllamaStatusMsg(`⚠️ Network error: ${err.message}`);
     } finally {
       setStartingOllama(false);
@@ -1326,9 +1384,43 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 fontSize: '13px'
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: ollamaStatusMsg.startsWith('✓') ? '#10b981' : '#ef4444' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: ollamaStatusMsg.startsWith('✓') ? '#10b981' : ollamaStatusMsg.startsWith('⚠️') ? '#ef4444' : 'var(--text)' }}>
                 {ollamaStatusMsg}
               </div>
+
+              {ollamaInstallProgress !== null && (
+                <div style={{ marginTop: '10px', width: '100%', height: '6px', borderRadius: '999px', background: 'var(--border)', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      width: `${ollamaInstallProgress}%`,
+                      height: '100%',
+                      background: '#10b981',
+                      transition: 'width 0.3s ease'
+                    }}
+                  />
+                </div>
+              )}
+
+              {ollamaInstallLogs && (
+                <pre
+                  style={{
+                    marginTop: '10px',
+                    marginBottom: 0,
+                    padding: '10px',
+                    borderRadius: '6px',
+                    background: 'var(--bg)',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text)',
+                    fontFamily: 'JetBrains Mono, monospace',
+                    fontSize: '11px',
+                    maxHeight: '160px',
+                    overflow: 'auto',
+                    whiteSpace: 'pre-wrap'
+                  }}
+                >
+                  {ollamaInstallLogs}
+                </pre>
+              )}
 
               {(ollamaStatusMsg.includes('fcntl64') ||
                 ollamaStatusMsg.includes('symbol not found') ||
@@ -1814,9 +1906,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                 </code>
                                 <span style={{ fontSize: '11px', padding: '1px 6px', borderRadius: '4px', background: 'var(--hover)', color: 'var(--muted)' }}>
                                   📦 {t.size}
-                                </span>
-                                <span style={{ fontSize: '11px', padding: '1px 6px', borderRadius: '4px', background: 'var(--hover)', color: 'var(--muted)' }}>
-                                  🧠 {t.minRam}
                                 </span>
                                 {t.role && (
                                   <span style={{ fontSize: '11px', color: 'var(--muted)', fontStyle: 'italic' }}>

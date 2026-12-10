@@ -163,7 +163,7 @@ export const WorkspaceBar: React.FC<WorkspaceBarProps> = ({
         <div className="workspace-info" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span style={{ fontSize: '13px' }}>📁</span>
           <span className="workspace-path" title={workspacePath} style={{ fontWeight: 600, color: 'var(--text)' }}>
-            {workspacePath.split(/[\/\\]/).filter(Boolean).pop() || 'Terraform'}
+            IaC Project
           </span>
           <span style={{ fontSize: '11px', color: 'var(--muted)', background: 'var(--hover)', padding: '2px 7px', borderRadius: '4px', border: '1px solid var(--border)' }}>
             {files.length} {files.length === 1 ? 'file' : 'files'}

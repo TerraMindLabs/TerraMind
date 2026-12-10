@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { TERRAMIND_AGENTS, getAgentIcon } from './AgentSelector';
+import { TERRAMIND_AGENTS, AUTO_AGENT, getAgentIcon } from './AgentSelector';
 import { RailTab } from './PrimaryRail';
 import { SettingsSection } from './SettingsView';
 import { AuditPanel } from './AuditPanel';
@@ -397,8 +397,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <span className="nested-nav-icon">📁</span>
               <div className="nested-nav-content">
-                <span className="nested-nav-title">Default Workspace</span>
-                <span className="nested-nav-desc">Quick chats • Root workspace</span>
+                <span className="nested-nav-title">Default Project</span>
+                <span className="nested-nav-desc">Quick chats • Root folder</span>
               </div>
             </button>
 
@@ -446,7 +446,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
 
           <div className="sidebar-scroll" style={{ padding: '4px 8px' }}>
-            {TERRAMIND_AGENTS.map((agent) => {
+            {[AUTO_AGENT, ...TERRAMIND_AGENTS].map((agent) => {
               const isSelected = selectedAgentId === agent.id;
               return (
                 <button
@@ -459,18 +459,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }}
                 >
                   <span className="nested-nav-icon">
-                    <img
-                      src={getAgentIcon(agent, theme)}
-                      alt={agent.name}
-                      style={{ width: '18px', height: '18px', objectFit: 'contain', verticalAlign: 'middle' }}
-                      onError={(e) => {
-                        (e.target as HTMLElement).style.display = 'none';
-                      }}
-                    />
+                    {agent.id === 'auto' ? (
+                      <span style={{ fontSize: '16px' }}>✨</span>
+                    ) : (
+                      <img
+                        src={getAgentIcon(agent, theme)}
+                        alt={agent.name}
+                        style={{ width: '18px', height: '18px', objectFit: 'contain', verticalAlign: 'middle' }}
+                        onError={(e) => {
+                          (e.target as HTMLElement).style.display = 'none';
+                        }}
+                      />
+                    )}
                   </span>
                   <div className="nested-nav-content">
                     <span className="nested-nav-title">{agent.name}</span>
-                    <span className="nested-nav-desc">{agent.role}</span>
+                    <span className="nested-nav-desc">
+                      {agent.id === 'auto' ? 'Auto-routes to the right agent' : `${agent.role} (${agent.mentionHandle})`}
+                    </span>
                   </div>
                 </button>
               );
@@ -589,12 +595,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 className={`row project-row ${selectedProjectId === '' ? 'active' : ''}`}
                 onClick={() => onSelectProject('')}
-                title="Default workspace for quick chats without project segregation"
+                title="Default Project for quick chats"
                 style={{ fontSize: '13px' }}
               >
                 <span style={{ fontSize: '14px' }}>📁</span>
                 <span style={{ flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  Default Workspace
+                  Default Project
                 </span>
                 <span
                   style={{
@@ -849,7 +855,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <path d="M9 18l6-6-6-6" />
             </svg>
-            <span>Workspace Files ({folderFilteredFiles.length})</span>
+            <span>Project Files ({folderFilteredFiles.length})</span>
           </div>
           <button
             type="button"
