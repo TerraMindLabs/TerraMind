@@ -1,1 +1,0 @@
-- [x] Give option under/inside the chatbox so user can switch between Local (Ollama) and Cloud (API Key) AI for the agent (Implemented with dedicated segmented switch and 1-click model/key config).

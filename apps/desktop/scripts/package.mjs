@@ -74,4 +74,8 @@ const flagMap = {
 const ebBin = path.join(rootDir, 'node_modules/.bin/electron-builder' + (process.platform === 'win32' ? '.cmd' : ''));
 const cmd = `"${ebBin}" ${flagMap[target] || '--win nsis'} --projectDir "${stageDir}" --config "${configPath}"`;
 console.log(`[Desktop] Running: ${cmd}`);
-execSync(cmd, { cwd: desktopDir, stdio: 'inherit' });
+try {
+  execSync(cmd, { cwd: desktopDir, stdio: 'inherit' });
+} finally {
+  fs.rmSync(stageDir, { recursive: true, force: true });
+}

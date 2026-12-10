@@ -8,15 +8,17 @@ import chatRoutes from './routes/chat';
 import workspaceRoutes from './routes/workspace';
 import authRoutes from './routes/auth';
 import mcpRoutes from './routes/mcp';
+import autopilotRoutes from './routes/autopilot';
 import db from './db';
 
 const server = fastify({ logger: true });
 
-// Register the chat, workspace, auth, and mcp routes
+// Register the chat, workspace, auth, mcp, and autopilot routes
 server.register(chatRoutes);
 server.register(workspaceRoutes);
 server.register(authRoutes);
 server.register(mcpRoutes);
+server.register(autopilotRoutes);
 
 server.get('/health', async (request, reply) => {
   return { status: 'ok' };

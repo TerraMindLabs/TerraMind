@@ -125,6 +125,34 @@ db.exec(`
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
+
+  CREATE TABLE IF NOT EXISTS autopilot_runs (
+    id TEXT PRIMARY KEY,
+    user_id TEXT DEFAULT '',
+    workspace_id TEXT DEFAULT '',
+    prompt TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'intake',
+    questions_json TEXT DEFAULT '[]',
+    answers_json TEXT DEFAULT '{}',
+    handoff_manifest_json TEXT DEFAULT '{}',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS autopilot_tasks (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    step_order INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    logs TEXT DEFAULT '',
+    artifacts_json TEXT DEFAULT '[]',
+    error TEXT DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(run_id) REFERENCES autopilot_runs(id)
+  );
 `);
 
 // Migrations for existing tables
@@ -813,6 +841,171 @@ export function syncEnvToSettings(): void {
   } catch (err) {
     console.warn('[DB] Sync env to settings notice:', err);
   }
+}
+
+export type AutopilotRunStatus = 'intake' | 'questions_ready' | 'running' | 'awaiting_approval' | 'completed' | 'failed';
+export type AutopilotTaskStatus = 'pending' | 'running' | 'awaiting_approval' | 'completed' | 'failed' | 'skipped';
+
+export interface AutopilotRunRow {
+  id: string;
+  user_id: string;
+  workspace_id: string;
+  prompt: string;
+  status: AutopilotRunStatus;
+  questions_json: string;
+  answers_json: string;
+  handoff_manifest_json: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AutopilotTaskRow {
+  id: string;
+  run_id: string;
+  agent_id: string;
+  step_order: number;
+  title: string;
+  status: AutopilotTaskStatus;
+  logs: string;
+  artifacts_json: string;
+  error: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export function createAutopilotRun(params: {
+  id: string;
+  userId?: string;
+  workspaceId?: string;
+  prompt: string;
+  status?: AutopilotRunStatus;
+  questionsJson?: string;
+}): AutopilotRunRow {
+  const stmt = db.prepare(`
+    INSERT INTO autopilot_runs (id, user_id, workspace_id, prompt, status, questions_json, answers_json, handoff_manifest_json)
+    VALUES (?, ?, ?, ?, ?, ?, '{}', '{}')
+  `);
+  stmt.run(
+    params.id,
+    params.userId || '',
+    params.workspaceId || '',
+    params.prompt,
+    params.status || 'intake',
+    params.questionsJson || '[]'
+  );
+  return getAutopilotRun(params.id)!;
+}
+
+export function getAutopilotRun(id: string): AutopilotRunRow | undefined {
+  return db.prepare('SELECT * FROM autopilot_runs WHERE id = ?').get(id) as AutopilotRunRow | undefined;
+}
+
+export function listAutopilotRuns(userId?: string): AutopilotRunRow[] {
+  if (userId) {
+    return db
+      .prepare('SELECT * FROM autopilot_runs WHERE user_id = ? OR user_id = "" ORDER BY created_at DESC LIMIT 30')
+      .all(userId) as unknown as AutopilotRunRow[];
+  }
+  return db.prepare('SELECT * FROM autopilot_runs ORDER BY created_at DESC LIMIT 30').all() as unknown as AutopilotRunRow[];
+}
+
+export function updateAutopilotRun(
+  id: string,
+  updates: Partial<{
+    status: AutopilotRunStatus;
+    questions_json: string;
+    answers_json: string;
+    handoff_manifest_json: string;
+  }>
+): AutopilotRunRow | undefined {
+  const fields: string[] = [];
+  const values: any[] = [];
+  if (updates.status !== undefined) {
+    fields.push('status = ?');
+    values.push(updates.status);
+  }
+  if (updates.questions_json !== undefined) {
+    fields.push('questions_json = ?');
+    values.push(updates.questions_json);
+  }
+  if (updates.answers_json !== undefined) {
+    fields.push('answers_json = ?');
+    values.push(updates.answers_json);
+  }
+  if (updates.handoff_manifest_json !== undefined) {
+    fields.push('handoff_manifest_json = ?');
+    values.push(updates.handoff_manifest_json);
+  }
+  if (fields.length === 0) return getAutopilotRun(id);
+  fields.push('updated_at = CURRENT_TIMESTAMP');
+  values.push(id);
+  db.prepare(`UPDATE autopilot_runs SET ${fields.join(', ')} WHERE id = ?`).run(...values);
+  return getAutopilotRun(id);
+}
+
+export function createAutopilotTask(params: {
+  id: string;
+  runId: string;
+  agentId: string;
+  stepOrder: number;
+  title: string;
+  status?: AutopilotTaskStatus;
+}): AutopilotTaskRow {
+  db.prepare(`
+    INSERT INTO autopilot_tasks (id, run_id, agent_id, step_order, title, status, logs, artifacts_json, error)
+    VALUES (?, ?, ?, ?, ?, ?, '', '[]', '')
+  `).run(params.id, params.runId, params.agentId, params.stepOrder, params.title, params.status || 'pending');
+  return getAutopilotTask(params.id)!;
+}
+
+export function getAutopilotTask(id: string): AutopilotTaskRow | undefined {
+  return db.prepare('SELECT * FROM autopilot_tasks WHERE id = ?').get(id) as AutopilotTaskRow | undefined;
+}
+
+export function getAutopilotTasksByRun(runId: string): AutopilotTaskRow[] {
+  return db
+    .prepare('SELECT * FROM autopilot_tasks WHERE run_id = ? ORDER BY step_order ASC')
+    .all(runId) as unknown as AutopilotTaskRow[];
+}
+
+export function updateAutopilotTask(
+  id: string,
+  updates: Partial<{
+    status: AutopilotTaskStatus;
+    logs: string;
+    artifacts_json: string;
+    error: string;
+  }>
+): AutopilotTaskRow | undefined {
+  const fields: string[] = [];
+  const values: any[] = [];
+  if (updates.status !== undefined) {
+    fields.push('status = ?');
+    values.push(updates.status);
+  }
+  if (updates.logs !== undefined) {
+    fields.push('logs = ?');
+    values.push(updates.logs);
+  }
+  if (updates.artifacts_json !== undefined) {
+    fields.push('artifacts_json = ?');
+    values.push(updates.artifacts_json);
+  }
+  if (updates.error !== undefined) {
+    fields.push('error = ?');
+    values.push(updates.error);
+  }
+  if (fields.length === 0) return getAutopilotTask(id);
+  fields.push('updated_at = CURRENT_TIMESTAMP');
+  values.push(id);
+  db.prepare(`UPDATE autopilot_tasks SET ${fields.join(', ')} WHERE id = ?`).run(...values);
+  return getAutopilotTask(id);
+}
+
+export function appendAutopilotTaskLog(id: string, line: string): void {
+  const existing = getAutopilotTask(id);
+  const nextLogs = existing?.logs ? `${existing.logs}\n${line}` : line;
+  updateAutopilotTask(id, { logs: nextLogs });
 }
 syncEnvToSettings();
 

@@ -8,6 +8,7 @@ import { AuthModal } from './components/AuthModal';
 import { ShareProjectModal } from './components/ShareProjectModal';
 import { PrimaryRail, RailTab } from './components/PrimaryRail';
 import { SettingsView, SettingsSection } from './components/SettingsView';
+import { AutopilotView } from './components/AutopilotView';
 import { WorkspaceBar } from './components/WorkspaceBar';
 
 interface SuggestionCard {
@@ -788,8 +789,8 @@ function App() {
       {/* Scrim for mobile */}
       <div className="scrim" id="scrim" onClick={() => setSidebarOpen(false)}></div>
 
-      {/* Main chat window or Full-Canvas Settings View */}
-      <main className="main" style={railTab === 'settings' ? { background: 'var(--bg)', overflow: 'hidden' } : undefined}>
+      {/* Main chat window, Autopilot, or Full-Canvas Settings View */}
+      <main className="main" style={railTab === 'settings' || railTab === 'autopilot' ? { background: 'var(--bg)', overflow: 'hidden' } : undefined}>
         {railTab === 'settings' ? (
           <SettingsView
             activeSection={settingsSection}
@@ -800,6 +801,21 @@ function App() {
               fetchModels();
               refreshConversations();
             }}
+          />
+        ) : railTab === 'autopilot' ? (
+          <AutopilotView
+            theme={theme}
+            provider={provider}
+            model={model}
+            workspaceId={selectedProjectId}
+            currentUser={currentUser}
+            onClose={() => setRailTab('chats')}
+            onOpenWorkspaceAudit={() => {
+              refreshWorkspaceFiles();
+              setRailTab('audit');
+              setSidebarOpen(true);
+            }}
+            onWorkspaceUpdated={() => refreshWorkspaceFiles()}
           />
         ) : (
           <>

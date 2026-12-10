@@ -1,0 +1,576 @@
+import React, { useState, useEffect, useRef } from 'react';
+
+interface BestPracticeOption {
+  id: string;
+  label: string;
+  description: string;
+}
+
+interface BestPracticeQuestion {
+  id: string;
+  category: string;
+  question: string;
+  recommendedOptionId: string;
+  options: BestPracticeOption[];
+}
+
+interface AutopilotTask {
+  id: string;
+  run_id: string;
+  agent_id: string;
+  step_order: number;
+  title: string;
+  status: 'pending' | 'running' | 'awaiting_approval' | 'completed' | 'failed' | 'skipped';
+  logs: string;
+  artifacts_json: string;
+  error: string;
+}
+
+interface AutopilotRun {
+  id: string;
+  prompt: string;
+  status: 'intake' | 'questions_ready' | 'running' | 'awaiting_approval' | 'completed' | 'failed';
+  handoff_manifest_json: string;
+  created_at: string;
+}
+
+interface AutopilotViewProps {
+  theme: 'light' | 'dark';
+  provider: 'ollama' | 'cloud';
+  model: string;
+  workspaceId?: string;
+  currentUser?: { id: string; username: string } | null;
+  onClose: () => void;
+  onOpenWorkspaceAudit: () => void;
+  onWorkspaceUpdated: () => void;
+}
+
+const STARTER_TEMPLATES = [
+  {
+    icon: '☸️',
+    title: 'AWS EKS + RDS + GitOps',
+    prompt: 'Build a production AWS EKS cluster with 3-tier VPC, encrypted RDS PostgreSQL, Helm chart, and GitHub Actions OIDC CI/CD pipeline.'
+  },
+  {
+    icon: '☁️',
+    title: 'OCI OKE + Autonomous DB',
+    prompt: 'Create an Oracle Cloud (OCI) OKE Kubernetes cluster with VCN, Autonomous Database, FinOps cost optimization, and CI/CD pipeline.'
+  },
+  {
+    icon: '🔷',
+    title: 'Azure AKS + CI/CD',
+    prompt: 'Deploy an Azure AKS cluster with VNet, Azure PostgreSQL, hardened Kubernetes manifests, and GitHub Actions workflow.'
+  },
+  {
+    icon: '🌐',
+    title: 'AWS 3-Tier VPC + S3',
+    prompt: 'Provision a secure AWS 3-tier VPC with public/private subnets, NAT gateway, KMS-encrypted S3 bucket, and CI/CD validation pipeline.'
+  }
+];
+
+const AGENT_META: Record<string, { name: string; role: string; icon: string; darkIcon: string }> = {
+  'terraform-devops-expert': {
+    name: 'Terraform DevOps',
+    role: 'IaC Architect',
+    icon: '/agents/Terraform.png',
+    darkIcon: '/agents/terraform_dark.png'
+  },
+  'finops-optimizer': {
+    name: 'FinOps Optimizer',
+    role: 'Cloud Economist',
+    icon: '/agents/FinOps.png',
+    darkIcon: '/agents/FinOps_dark.png'
+  },
+  'k8s-gitops-engineer': {
+    name: 'Kubernetes Platform',
+    role: 'K8s & GitOps',
+    icon: '/agents/K8s.png',
+    darkIcon: '/agents/k8s_dark.png'
+  },
+  'cicd-pipeline-engineer': {
+    name: 'CI/CD Engineer',
+    role: 'DevSecOps Pipeline',
+    icon: '/agents/CICD.png',
+    darkIcon: '/agents/CICD_dark.png'
+  }
+};
+
+const STATUS_STYLE: Record<string, { label: string; bg: string; color: string }> = {
+  pending: { label: 'Pending', bg: 'var(--hover)', color: 'var(--muted)' },
+  running: { label: 'Running', bg: 'rgba(59,130,246,0.16)', color: '#3b82f6' },
+  awaiting_approval: { label: 'Needs Approval', bg: 'rgba(245,158,11,0.18)', color: '#f59e0b' },
+  completed: { label: 'Done', bg: 'rgba(16,185,129,0.16)', color: '#10b981' },
+  failed: { label: 'Failed', bg: 'rgba(239,68,68,0.16)', color: '#ef4444' },
+  skipped: { label: 'Skipped', bg: 'var(--hover)', color: 'var(--muted)' }
+};
+
+export const AutopilotView: React.FC<AutopilotViewProps> = ({
+  theme,
+  provider,
+  model,
+  workspaceId,
+  currentUser,
+  onClose,
+  onOpenWorkspaceAudit,
+  onWorkspaceUpdated
+}) => {
+  const [stage, setStage] = useState<'intake' | 'questions' | 'execution'>('intake');
+  const [prompt, setPrompt] = useState('');
+  const [analyzing, setAnalyzing] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [runId, setRunId] = useState<string | null>(null);
+  const [questions, setQuestions] = useState<BestPracticeQuestion[]>([]);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [run, setRun] = useState<AutopilotRun | null>(null);
+  const [tasks, setTasks] = useState<AutopilotTask[]>([]);
+  const [expandedLogs, setExpandedLogs] = useState<Record<string, boolean>>({});
+  const [pastRuns, setPastRuns] = useState<AutopilotRun[]>([]);
+  const [actionBusy, setActionBusy] = useState(false);
+
+  const esRef = useRef<EventSource | null>(null);
+
+  const authHeaders = (): Record<string, string> => {
+    const h: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (currentUser?.id) h['x-user-id'] = currentUser.id;
+    return h;
+  };
+
+  useEffect(() => {
+    fetch('/api/autopilot/runs', { headers: currentUser?.id ? { 'x-user-id': currentUser.id } : {} })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.runs) setPastRuns(d.runs);
+      })
+      .catch(() => {});
+
+    return () => {
+      esRef.current?.close();
+    };
+  }, [currentUser?.id]);
+
+  const connectStream = (id: string) => {
+    esRef.current?.close();
+    const es = new EventSource(`/api/autopilot/${id}/stream`);
+    esRef.current = es;
+
+    es.onmessage = (ev) => {
+      try {
+        const data = JSON.parse(ev.data);
+        if (data.run) setRun(data.run);
+        if (Array.isArray(data.tasks)) setTasks(data.tasks);
+        if (data.type === 'file_written' || data.type === 'run_completed') {
+          onWorkspaceUpdated();
+        }
+      } catch {}
+    };
+  };
+
+  const handleAnalyze = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!prompt.trim() || analyzing) return;
+    setAnalyzing(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/autopilot/analyze', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ prompt: prompt.trim(), workspaceId, provider, model })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to analyze request');
+
+      setRunId(data.runId);
+      const qs: BestPracticeQuestion[] = data.questions || [];
+      setQuestions(qs);
+      const defaults: Record<string, string> = {};
+      qs.forEach((q) => {
+        defaults[q.id] = q.recommendedOptionId;
+      });
+      setAnswers(defaults);
+      setStage('questions');
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const handleStart = async (skipAll = false) => {
+    if (!runId || starting) return;
+    setStarting(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/autopilot/${runId}/start`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ answers, skipAll, provider, model })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to start Autopilot');
+      setRun(data.run);
+      setTasks(data.tasks || []);
+      setStage('execution');
+      connectStream(runId);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const handleApprove = async (taskId: string, skipApply: boolean) => {
+    if (!runId || actionBusy) return;
+    setActionBusy(true);
+    try {
+      const res = await fetch(`/api/autopilot/${runId}/tasks/${taskId}/approve`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ skipApply, provider, model })
+      });
+      const data = await res.json();
+      if (data.run) setRun(data.run);
+      if (data.tasks) setTasks(data.tasks);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleRetry = async (taskId: string) => {
+    if (!runId || actionBusy) return;
+    setActionBusy(true);
+    try {
+      const res = await fetch(`/api/autopilot/${runId}/tasks/${taskId}/retry`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ provider, model })
+      });
+      const data = await res.json();
+      if (data.run) setRun(data.run);
+      if (data.tasks) setTasks(data.tasks);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleLoadPastRun = async (id: string) => {
+    try {
+      const res = await fetch(`/api/autopilot/${id}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      setRunId(id);
+      setRun(data.run);
+      setTasks(data.tasks || []);
+      setStage('execution');
+      connectStream(id);
+    } catch {}
+  };
+
+  const manifest = run?.handoff_manifest_json ? (() => { try { return JSON.parse(run.handoff_manifest_json); } catch { return {}; } })() : {};
+  const approvalTask = tasks.find((t) => t.status === 'awaiting_approval');
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'auto', padding: '24px', background: 'var(--bg)', color: 'var(--text)' }}>
+      {/* Header */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span>🚀</span> TerraMind Autopilot
+          </h2>
+          <div style={{ fontSize: '13px', color: 'var(--muted)', marginTop: '3px' }}>
+            Multi-agent DevOps project builder — orchestrates Terraform, FinOps, Kubernetes, and CI/CD with approval gates.
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          {stage !== 'intake' && (
+            <button
+              type="button"
+              onClick={() => {
+                esRef.current?.close();
+                setStage('intake');
+                setRunId(null);
+                setTasks([]);
+                setRun(null);
+              }}
+              style={{ padding: '7px 12px', borderRadius: '7px', border: '1px solid var(--border)', background: 'var(--side)', color: 'var(--text)', fontSize: '12.5px', cursor: 'pointer' }}
+            >
+              + New Autopilot Run
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            style={{ padding: '7px 12px', borderRadius: '7px', border: '1px solid var(--border)', background: 'var(--side)', color: 'var(--text)', fontSize: '12.5px', cursor: 'pointer' }}
+          >
+            Back to Chat
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div style={{ padding: '10px 14px', borderRadius: '8px', background: 'rgba(239,68,68,0.12)', border: '1px solid #ef4444', color: 'var(--text)', marginBottom: '16px', fontSize: '13px' }}>
+          ⚠️ {error}
+        </div>
+      )}
+
+      {/* Stage 1: Intake */}
+      {stage === 'intake' && (
+        <div style={{ maxWidth: '860px', width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          <form onSubmit={handleAnalyze} style={{ background: 'var(--side)', border: '1px solid var(--border)', borderRadius: '12px', padding: '18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <label style={{ fontSize: '13px', fontWeight: 600 }}>Describe the infrastructure or platform you want to build:</label>
+            <textarea
+              rows={4}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder="e.g., Build a production AWS EKS cluster with 3-tier VPC, encrypted RDS PostgreSQL, Helm charts, and GitHub Actions OIDC CI/CD..."
+              style={{ width: '100%', padding: '12px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontSize: '13.5px', resize: 'vertical' }}
+            />
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+              <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
+                Engine: <strong>{provider === 'ollama' ? '🖥️ Local Ollama' : '☁️ Cloud AI'}</strong> {model ? `(${model})` : ''}
+              </span>
+              <button
+                type="submit"
+                disabled={analyzing || !prompt.trim()}
+                style={{ padding: '9px 18px', borderRadius: '8px', border: 'none', background: '#10b981', color: '#fff', fontWeight: 700, fontSize: '13px', cursor: analyzing ? 'wait' : 'pointer' }}
+              >
+                {analyzing ? '⏳ Analyzing Architecture...' : '✨ Generate Plan'}
+              </button>
+            </div>
+          </form>
+
+          <div>
+            <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', marginBottom: '10px' }}>
+              Starter Blueprints
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+              {STARTER_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.title}
+                  type="button"
+                  onClick={() => setPrompt(tpl.prompt)}
+                  style={{ textAlign: 'left', padding: '12px', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--side)', color: 'var(--text)', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: '4px' }}
+                >
+                  <div style={{ fontWeight: 700, fontSize: '13px' }}>{tpl.icon} {tpl.title}</div>
+                  <div style={{ fontSize: '11.5px', color: 'var(--muted)', lineHeight: 1.4 }}>{tpl.prompt}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {pastRuns.length > 0 && (
+            <div>
+              <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', marginBottom: '8px' }}>
+                Recent Autopilot Runs
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {pastRuns.slice(0, 5).map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => handleLoadPastRun(r.id)}
+                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '9px 12px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--side)', color: 'var(--text)', cursor: 'pointer', fontSize: '12.5px' }}
+                  >
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '75%' }}>{r.prompt}</span>
+                    <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase' }}>{r.status}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Stage 2: Best-Practice Wizard */}
+      {stage === 'questions' && (
+        <div style={{ maxWidth: '880px', width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+            <div>
+              <div style={{ fontSize: '15px', fontWeight: 700 }}>Best-Practice Architecture Decisions</div>
+              <div style={{ fontSize: '12.5px', color: 'var(--muted)' }}>Customize options below or skip to use TerraMind's recommended production defaults.</div>
+            </div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => handleStart(true)}
+                disabled={starting}
+                style={{ padding: '8px 14px', borderRadius: '7px', border: '1px solid var(--border)', background: 'var(--side)', color: 'var(--text)', fontSize: '12.5px', fontWeight: 600, cursor: 'pointer' }}
+              >
+                Skip &amp; Use Best Practices
+              </button>
+              <button
+                type="button"
+                onClick={() => handleStart(false)}
+                disabled={starting}
+                style={{ padding: '8px 16px', borderRadius: '7px', border: 'none', background: '#10b981', color: '#fff', fontSize: '12.5px', fontWeight: 700, cursor: starting ? 'wait' : 'pointer' }}
+              >
+                {starting ? 'Launching...' : '🚀 Launch 4 Agents'}
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '12px' }}>
+            {questions.map((q) => (
+              <div key={q.id} style={{ background: 'var(--side)', border: '1px solid var(--border)', borderRadius: '10px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#3b82f6', textTransform: 'uppercase' }}>{q.category}</div>
+                <div style={{ fontSize: '13.5px', fontWeight: 600 }}>{q.question}</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {q.options.map((opt) => {
+                    const selected = answers[q.id] === opt.id;
+                    const isRec = q.recommendedOptionId === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setAnswers((prev) => ({ ...prev, [q.id]: opt.id }))}
+                        style={{
+                          textAlign: 'left',
+                          padding: '8px 10px',
+                          borderRadius: '7px',
+                          border: selected ? '1.5px solid #10b981' : '1px solid var(--border)',
+                          background: selected ? 'rgba(16,185,129,0.1)' : 'var(--bg)',
+                          color: 'var(--text)',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12.5px', fontWeight: 600 }}>
+                          <span>{opt.label}</span>
+                          {isRec && <span style={{ fontSize: '10px', color: '#10b981', fontWeight: 700 }}>★ Recommended</span>}
+                        </div>
+                        {opt.description && <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>{opt.description}</div>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Stage 3: Live Multi-Agent Execution Board */}
+      {stage === 'execution' && (
+        <div style={{ maxWidth: '980px', width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {/* Approval Gate Banner */}
+          {approvalTask && (
+            <div style={{ padding: '14px 16px', borderRadius: '10px', background: 'rgba(245,158,11,0.12)', border: '1.5px solid #f59e0b', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '13.5px', color: '#f59e0b' }}>🛡️ Human Approval Gate — Pre-Flight Verified</div>
+                <div style={{ fontSize: '12px', color: 'var(--text)', marginTop: '2px' }}>
+                  Plan: <strong>{manifest.planSummary || 'Ready'}</strong> · Est. Cost: <strong>{manifest.costSummary || '$0.00'}/mo</strong> · Folder: <code>{manifest.projectFolder}/</code>
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() => handleApprove(approvalTask.id, true)}
+                  style={{ padding: '7px 12px', borderRadius: '7px', border: '1px solid var(--border)', background: 'var(--side)', color: 'var(--text)', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
+                >
+                  Skip Apply (Continue Agents)
+                </button>
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() => handleApprove(approvalTask.id, false)}
+                  style={{ padding: '7px 14px', borderRadius: '7px', border: 'none', background: '#10b981', color: '#fff', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Approve &amp; Deploy (terraform apply)
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 4-Agent Pipeline Cards */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+            {tasks.map((task) => {
+              const meta = AGENT_META[task.agent_id] || AGENT_META['terraform-devops-expert'];
+              const st = STATUS_STYLE[task.status] || STATUS_STYLE.pending;
+              const artifacts: string[] = (() => { try { return JSON.parse(task.artifacts_json || '[]'); } catch { return []; } })();
+              const logsOpen = expandedLogs[task.id] ?? (task.status === 'running' || task.status === 'failed');
+
+              return (
+                <div key={task.id} style={{ background: 'var(--side)', border: '1px solid var(--border)', borderRadius: '10px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <img src={theme === 'dark' ? meta.darkIcon : meta.icon} alt={meta.name} style={{ width: '28px', height: '28px', borderRadius: '6px', objectFit: 'contain' }} />
+                      <div>
+                        <div style={{ fontSize: '13px', fontWeight: 700 }}>{meta.name}</div>
+                        <div style={{ fontSize: '11px', color: 'var(--muted)' }}>{meta.role}</div>
+                      </div>
+                    </div>
+                    <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '5px', background: st.bg, color: st.color }}>
+                      {st.label}
+                    </span>
+                  </div>
+
+                  <div style={{ fontSize: '12px', color: 'var(--text)' }}>{task.title}</div>
+
+                  {artifacts.length > 0 && (
+                    <div style={{ fontSize: '11px', color: 'var(--muted)', fontFamily: 'monospace' }}>
+                      {artifacts.map((f) => (
+                        <div key={f}>📄 {f}</div>
+                      ))}
+                    </div>
+                  )}
+
+                  {task.error && (
+                    <div style={{ fontSize: '11.5px', color: '#ef4444', background: 'rgba(239,68,68,0.1)', padding: '6px 8px', borderRadius: '6px' }}>
+                      {task.error}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', gap: '6px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setExpandedLogs((prev) => ({ ...prev, [task.id]: !logsOpen }))}
+                      style={{ fontSize: '11px', background: 'none', border: 'none', color: '#3b82f6', cursor: 'pointer', padding: 0 }}
+                    >
+                      {logsOpen ? 'Hide Logs' : 'View Logs'}
+                    </button>
+                    {task.status === 'failed' && (
+                      <button
+                        type="button"
+                        onClick={() => handleRetry(task.id)}
+                        disabled={actionBusy}
+                        style={{ padding: '4px 10px', borderRadius: '5px', border: 'none', background: '#ef4444', color: '#fff', fontSize: '11px', fontWeight: 600, cursor: 'pointer' }}
+                      >
+                        Retry
+                      </button>
+                    )}
+                  </div>
+
+                  {logsOpen && (
+                    <pre style={{ margin: 0, padding: '8px', borderRadius: '6px', background: 'var(--bg)', border: '1px solid var(--border)', fontSize: '11px', maxHeight: '140px', overflow: 'auto', whiteSpace: 'pre-wrap' }}>
+                      {task.logs || 'Waiting...'}
+                    </pre>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {run?.status === 'completed' && (
+            <div style={{ padding: '14px 16px', borderRadius: '10px', background: 'rgba(16,185,129,0.12)', border: '1px solid #10b981', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+              <div style={{ fontSize: '13px', fontWeight: 600 }}>
+                ✅ Autopilot completed! All generated files are saved in <code>{manifest.projectFolder}/</code>.
+              </div>
+              <button
+                type="button"
+                onClick={onOpenWorkspaceAudit}
+                style={{ padding: '7px 14px', borderRadius: '7px', border: 'none', background: '#10b981', color: '#fff', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+              >
+                Open in Workspace &amp; Audit
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

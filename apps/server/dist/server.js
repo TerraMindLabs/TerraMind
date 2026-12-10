@@ -763,7 +763,7 @@ var require_is_promise_like = __commonJS({
 var require_plugin = __commonJS({
   "../../node_modules/avvio/lib/plugin.js"(exports2, module2) {
     "use strict";
-    var { EventEmitter } = require("node:events");
+    var { EventEmitter: EventEmitter2 } = require("node:events");
     var { inherits } = require("node:util");
     var { debug } = require_debug();
     var { createPromise } = require_create_promise();
@@ -784,7 +784,7 @@ var require_plugin = __commonJS({
       this._promise = null;
       this.startTime = null;
     }
-    inherits(Plugin, EventEmitter);
+    inherits(Plugin, EventEmitter2);
     Plugin.prototype.exec = function(server2, callback) {
       debug("exec", this.name);
       this.server = server2;
@@ -4486,7 +4486,7 @@ var require_sonic_boom = __commonJS({
   "../../node_modules/sonic-boom/index.js"(exports2, module2) {
     "use strict";
     var fs7 = require("fs");
-    var EventEmitter = require("events");
+    var EventEmitter2 = require("events");
     var inherits = require("util").inherits;
     var path6 = require("path");
     var sleep = require_atomic_sleep();
@@ -4723,7 +4723,7 @@ var require_sonic_boom = __commonJS({
       sonic._asyncDrainScheduled = false;
       sonic.emit("drain");
     }
-    inherits(SonicBoom, EventEmitter);
+    inherits(SonicBoom, EventEmitter2);
     function mergeBuf(bufs, len) {
       if (bufs.length === 0) {
         return kEmptyBuffer;
@@ -5303,7 +5303,7 @@ var require_thread_stream = __commonJS({
   "../../node_modules/thread-stream/index.js"(exports2, module2) {
     "use strict";
     var { version } = require_package();
-    var { EventEmitter } = require("events");
+    var { EventEmitter: EventEmitter2 } = require("events");
     var { Worker } = require("worker_threads");
     var { join } = require("path");
     var { pathToFileURL } = require("url");
@@ -5475,7 +5475,7 @@ var require_thread_stream = __commonJS({
       stream.worker.off("exit", onWorkerExit);
       destroy(stream, code !== 0 ? new Error("the worker thread exited") : null);
     }
-    var ThreadStream = class extends EventEmitter {
+    var ThreadStream = class extends EventEmitter2 {
       constructor(opts = {}) {
         super();
         if (opts.bufferSize < 4) {
@@ -6438,7 +6438,7 @@ var require_meta = __commonJS({
 var require_proto = __commonJS({
   "../../node_modules/pino/lib/proto.js"(exports2, module2) {
     "use strict";
-    var { EventEmitter } = require("node:events");
+    var { EventEmitter: EventEmitter2 } = require("node:events");
     var {
       lsCacheSym,
       levelValSym,
@@ -6520,7 +6520,7 @@ var require_proto = __commonJS({
       [getLevelSym]: getLevel,
       [setLevelSym]: setLevel
     };
-    Object.setPrototypeOf(prototype, EventEmitter.prototype);
+    Object.setPrototypeOf(prototype, EventEmitter2.prototype);
     module2.exports = function() {
       return Object.create(prototype);
     };
@@ -32479,7 +32479,7 @@ var require_parse_url = __commonJS({
 var require_form_data = __commonJS({
   "../../node_modules/light-my-request/lib/form-data.js"(exports2, module2) {
     "use strict";
-    var { randomUUID: randomUUID4 } = require("node:crypto");
+    var { randomUUID: randomUUID5 } = require("node:crypto");
     var { Readable } = require("node:stream");
     var textEncoder;
     function isFormDataLike(payload) {
@@ -32487,7 +32487,7 @@ var require_form_data = __commonJS({
     }
     function formDataToStream(formdata) {
       textEncoder = textEncoder ?? new TextEncoder();
-      const boundary = `----formdata-${randomUUID4()}`;
+      const boundary = `----formdata-${randomUUID5()}`;
       const prefix = `--${boundary}\r
 Content-Disposition: form-data`;
       const escape2 = (str) => str.replace(/\n/g, "%0A").replace(/\r/g, "%0D").replace(/"/g, "%22");
@@ -32541,12 +32541,12 @@ var require_request2 = __commonJS({
     var { createDeprecation } = require_process_warning();
     var parseURL = require_parse_url();
     var { isFormDataLike, formDataToStream } = require_form_data();
-    var { EventEmitter } = require("node:events");
+    var { EventEmitter: EventEmitter2 } = require("node:events");
     var FST_LIGHTMYREQUEST_DEP01 = createDeprecation({ name: "FastifyDeprecationLightMyRequest", code: "FST_LIGHTMYREQUEST_DEP01", message: 'You are accessing "request.connection", use "request.socket" instead.' });
     function hostHeaderFromURL(parsedURL) {
       return parsedURL.port ? parsedURL.host : parsedURL.hostname + (parsedURL.protocol === "https:" ? ":443" : ":80");
     }
-    var MockSocket = class extends EventEmitter {
+    var MockSocket = class extends EventEmitter2 {
       constructor(remoteAddress) {
         super();
         this.remoteAddress = remoteAddress;
@@ -81949,6 +81949,9 @@ var db_exports = {};
 __export(db_exports, {
   addMessage: () => addMessage,
   addProjectMember: () => addProjectMember,
+  appendAutopilotTaskLog: () => appendAutopilotTaskLog,
+  createAutopilotRun: () => createAutopilotRun,
+  createAutopilotTask: () => createAutopilotTask,
   createConversation: () => createConversation,
   createProject: () => createProject,
   createUser: () => createUser,
@@ -81959,6 +81962,9 @@ __export(db_exports, {
   getActiveMcpServers: () => getActiveMcpServers,
   getAllMcpServers: () => getAllMcpServers,
   getAllSettings: () => getAllSettings,
+  getAutopilotRun: () => getAutopilotRun,
+  getAutopilotTask: () => getAutopilotTask,
+  getAutopilotTasksByRun: () => getAutopilotTasksByRun,
   getConversation: () => getConversation,
   getConversations: () => getConversations,
   getMcpServerById: () => getMcpServerById,
@@ -81970,6 +81976,7 @@ __export(db_exports, {
   getUserByUsername: () => getUserByUsername,
   getUserCount: () => getUserCount,
   hashPassword: () => hashPassword,
+  listAutopilotRuns: () => listAutopilotRuns,
   logUserActivity: () => logUserActivity,
   recordUserSession: () => recordUserSession,
   removeProjectMember: () => removeProjectMember,
@@ -81979,6 +81986,8 @@ __export(db_exports, {
   syncEnvToSettings: () => syncEnvToSettings,
   toggleMcpServer: () => toggleMcpServer,
   touchConversation: () => touchConversation,
+  updateAutopilotRun: () => updateAutopilotRun,
+  updateAutopilotTask: () => updateAutopilotTask,
   updateConversationAgent: () => updateConversationAgent,
   updateConversationTitle: () => updateConversationTitle,
   updateMcpServerStatus: () => updateMcpServerStatus,
@@ -82471,6 +82480,99 @@ function syncEnvToSettings() {
     console.warn("[DB] Sync env to settings notice:", err);
   }
 }
+function createAutopilotRun(params) {
+  const stmt = db2.prepare(`
+    INSERT INTO autopilot_runs (id, user_id, workspace_id, prompt, status, questions_json, answers_json, handoff_manifest_json)
+    VALUES (?, ?, ?, ?, ?, ?, '{}', '{}')
+  `);
+  stmt.run(
+    params.id,
+    params.userId || "",
+    params.workspaceId || "",
+    params.prompt,
+    params.status || "intake",
+    params.questionsJson || "[]"
+  );
+  return getAutopilotRun(params.id);
+}
+function getAutopilotRun(id) {
+  return db2.prepare("SELECT * FROM autopilot_runs WHERE id = ?").get(id);
+}
+function listAutopilotRuns(userId) {
+  if (userId) {
+    return db2.prepare('SELECT * FROM autopilot_runs WHERE user_id = ? OR user_id = "" ORDER BY created_at DESC LIMIT 30').all(userId);
+  }
+  return db2.prepare("SELECT * FROM autopilot_runs ORDER BY created_at DESC LIMIT 30").all();
+}
+function updateAutopilotRun(id, updates) {
+  const fields = [];
+  const values = [];
+  if (updates.status !== void 0) {
+    fields.push("status = ?");
+    values.push(updates.status);
+  }
+  if (updates.questions_json !== void 0) {
+    fields.push("questions_json = ?");
+    values.push(updates.questions_json);
+  }
+  if (updates.answers_json !== void 0) {
+    fields.push("answers_json = ?");
+    values.push(updates.answers_json);
+  }
+  if (updates.handoff_manifest_json !== void 0) {
+    fields.push("handoff_manifest_json = ?");
+    values.push(updates.handoff_manifest_json);
+  }
+  if (fields.length === 0) return getAutopilotRun(id);
+  fields.push("updated_at = CURRENT_TIMESTAMP");
+  values.push(id);
+  db2.prepare(`UPDATE autopilot_runs SET ${fields.join(", ")} WHERE id = ?`).run(...values);
+  return getAutopilotRun(id);
+}
+function createAutopilotTask(params) {
+  db2.prepare(`
+    INSERT INTO autopilot_tasks (id, run_id, agent_id, step_order, title, status, logs, artifacts_json, error)
+    VALUES (?, ?, ?, ?, ?, ?, '', '[]', '')
+  `).run(params.id, params.runId, params.agentId, params.stepOrder, params.title, params.status || "pending");
+  return getAutopilotTask(params.id);
+}
+function getAutopilotTask(id) {
+  return db2.prepare("SELECT * FROM autopilot_tasks WHERE id = ?").get(id);
+}
+function getAutopilotTasksByRun(runId) {
+  return db2.prepare("SELECT * FROM autopilot_tasks WHERE run_id = ? ORDER BY step_order ASC").all(runId);
+}
+function updateAutopilotTask(id, updates) {
+  const fields = [];
+  const values = [];
+  if (updates.status !== void 0) {
+    fields.push("status = ?");
+    values.push(updates.status);
+  }
+  if (updates.logs !== void 0) {
+    fields.push("logs = ?");
+    values.push(updates.logs);
+  }
+  if (updates.artifacts_json !== void 0) {
+    fields.push("artifacts_json = ?");
+    values.push(updates.artifacts_json);
+  }
+  if (updates.error !== void 0) {
+    fields.push("error = ?");
+    values.push(updates.error);
+  }
+  if (fields.length === 0) return getAutopilotTask(id);
+  fields.push("updated_at = CURRENT_TIMESTAMP");
+  values.push(id);
+  db2.prepare(`UPDATE autopilot_tasks SET ${fields.join(", ")} WHERE id = ?`).run(...values);
+  return getAutopilotTask(id);
+}
+function appendAutopilotTaskLog(id, line) {
+  const existing = getAutopilotTask(id);
+  const nextLogs = existing?.logs ? `${existing.logs}
+${line}` : line;
+  updateAutopilotTask(id, { logs: nextLogs });
+}
 var import_node_sqlite, import_path2, import_crypto, import_fs2, dataDir, legacyDbPath, targetDbPath, activeDbPath, db2, db_default;
 var init_db = __esm({
   "src/db/index.ts"() {
@@ -82572,6 +82674,34 @@ var init_db = __esm({
     last_checked DATETIME,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS autopilot_runs (
+    id TEXT PRIMARY KEY,
+    user_id TEXT DEFAULT '',
+    workspace_id TEXT DEFAULT '',
+    prompt TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'intake',
+    questions_json TEXT DEFAULT '[]',
+    answers_json TEXT DEFAULT '{}',
+    handoff_manifest_json TEXT DEFAULT '{}',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS autopilot_tasks (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    step_order INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    logs TEXT DEFAULT '',
+    artifacts_json TEXT DEFAULT '[]',
+    error TEXT DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(run_id) REFERENCES autopilot_runs(id)
   );
 `);
     try {
@@ -87993,12 +88123,666 @@ async function mcpRoutes(fastify2) {
   });
 }
 
+// src/routes/autopilot.ts
+init_db();
+
+// src/services/orchestrator.ts
+var import_crypto5 = require("crypto");
+var import_events = require("events");
+init_db();
+init_ollama();
+var runBus = new import_events.EventEmitter();
+runBus.setMaxListeners(100);
+function subscribeRunEvents(runId, listener) {
+  const channel = `run:${runId}`;
+  runBus.on(channel, listener);
+  return () => runBus.off(channel, listener);
+}
+function emitRunEvent(ev) {
+  const full = { ...ev, timestamp: (/* @__PURE__ */ new Date()).toISOString() };
+  runBus.emit(`run:${ev.runId}`, full);
+}
+var AGENT_PROMPT_MAP = {
+  "terraform-devops-expert": "agent_tf-devops-expert",
+  "finops-optimizer": "agent_finops-cost-optimizer",
+  "k8s-gitops-engineer": "agent_k8s-gitops-architect",
+  "cicd-pipeline-engineer": "agent_cicd-pipeline-engineer"
+};
+function detectCloudAndK8s(prompt) {
+  const lower = prompt.toLowerCase();
+  let cloudProvider = "aws";
+  let region = "us-east-1";
+  if (/\b(oci|oracle|oke|autonomous db)\b/.test(lower)) {
+    cloudProvider = "oci";
+    region = "us-ashburn-1";
+  } else if (/\b(azure|aks|azurerm)\b/.test(lower)) {
+    cloudProvider = "azure";
+    region = "eastus";
+  } else if (/\b(gcp|google cloud|gke|cloud sql)\b/.test(lower)) {
+    cloudProvider = "gcp";
+    region = "us-central1";
+  }
+  const usesKubernetes = /\b(k8s|kubernetes|eks|aks|gke|oke|helm|argocd|gitops|pod|container)\b/.test(lower);
+  return { cloudProvider, region, usesKubernetes };
+}
+function buildFallbackQuestions(prompt) {
+  const { usesKubernetes } = detectCloudAndK8s(prompt);
+  const questions = [
+    {
+      id: "state_structure",
+      category: "State & Layout",
+      question: "How should Terraform state and modules be structured?",
+      recommendedOptionId: "modular_remote",
+      options: [
+        { id: "modular_remote", label: "Modular + Remote State", description: "Isolated modules/ with encrypted remote state locking" },
+        { id: "env_modules", label: "Environments (dev/prod)", description: "Shared modules with dev/prod environment roots" },
+        { id: "flat", label: "Flat Single Root", description: "Simple providers.tf, variables.tf, main.tf, outputs.tf" }
+      ]
+    },
+    {
+      id: "security_posture",
+      category: "Network & Security",
+      question: "Which network & IAM security baseline should be enforced?",
+      recommendedOptionId: "zero_trust",
+      options: [
+        { id: "zero_trust", label: "Zero-Trust Hardened", description: "Private subnets, KMS encryption, least-privilege IAM, no 0.0.0.0/0" },
+        { id: "standard", label: "Standard Baseline", description: "Encrypted storage and basic security group isolation" }
+      ]
+    },
+    {
+      id: "finops_controls",
+      category: "FinOps & Cost",
+      question: "Which cost optimization strategy should FinOps apply?",
+      recommendedOptionId: "graviton_rightsized",
+      options: [
+        { id: "graviton_rightsized", label: "ARM / Graviton + Right-Sized", description: "Prefer ARM instances (~20% cheaper) + mandatory cost tags" },
+        { id: "spot_aggressive", label: "Spot / Preemptible Mix", description: "Use Spot/Preemptible capacity for stateless workloads (up to 70% off)" },
+        { id: "ha_on_demand", label: "High-Availability On-Demand", description: "Multi-AZ On-Demand instances prioritizing maximum uptime" }
+      ]
+    },
+    {
+      id: "cicd_strategy",
+      category: "CI/CD & GitOps",
+      question: "Which CI/CD deployment workflow should be scaffolded?",
+      recommendedOptionId: "gha_oidc",
+      options: [
+        { id: "gha_oidc", label: "GitHub Actions + OIDC", description: "Keyless OIDC auth, Trivy scan, PR plan comments, gated prod apply" },
+        { id: "gitlab_ci", label: "GitLab CI Multi-Stage", description: "Validate, Trivy SAST, speculative plan, and manual prod gate" }
+      ]
+    }
+  ];
+  if (usesKubernetes) {
+    questions.push({
+      id: "k8s_packaging",
+      category: "Kubernetes & GitOps",
+      question: "How should Kubernetes workloads be packaged and deployed?",
+      recommendedOptionId: "helm_argocd",
+      options: [
+        { id: "helm_argocd", label: "Helm Chart + ArgoCD", description: "Modular Helm v3 chart with HPA, PDB, probes, and ArgoCD Application" },
+        { id: "raw_hardened", label: "Hardened YAML Manifests", description: "Plain K8s Deployment, HPA, PDB, and default-deny NetworkPolicy" }
+      ]
+    });
+  }
+  return questions;
+}
+function parseQuestionsJson(raw, prompt) {
+  const arrStart = raw.indexOf("[");
+  const arrEnd = raw.lastIndexOf("]");
+  if (arrStart !== -1 && arrEnd > arrStart) {
+    try {
+      const parsed = JSON.parse(raw.slice(arrStart, arrEnd + 1));
+      if (Array.isArray(parsed) && parsed.length >= 2) {
+        const valid = [];
+        for (const item of parsed) {
+          if (item && item.id && item.question && Array.isArray(item.options) && item.options.length >= 2) {
+            valid.push({
+              id: String(item.id),
+              category: String(item.category || "Architecture"),
+              question: String(item.question),
+              recommendedOptionId: String(item.recommendedOptionId || item.options[0].id),
+              options: item.options.map((o) => ({
+                id: String(o.id),
+                label: String(o.label),
+                description: String(o.description || "")
+              }))
+            });
+          }
+        }
+        if (valid.length >= 2) return valid.slice(0, 6);
+      }
+    } catch {
+    }
+  }
+  return buildFallbackQuestions(prompt);
+}
+async function invokeLlmOnce(systemPrompt, userPrompt, aiConfig) {
+  const settings = getAllSettings();
+  const preferredProvider = aiConfig?.provider || settings["default_provider"] || "cloud";
+  const geminiKey = settings["gemini_api_key"] || process.env.GEMINI_API_KEY;
+  const openaiKey = settings["openai_api_key"] || process.env.OPENAI_API_KEY;
+  const anthropicKey = settings["anthropic_api_key"] || process.env.ANTHROPIC_API_KEY;
+  if (preferredProvider === "cloud" && (geminiKey || openaiKey || anthropicKey)) {
+    const model = aiConfig?.model || (geminiKey ? "gemini-flash-latest" : openaiKey ? "gpt-4o-mini" : "claude-3-5-sonnet-20241022");
+    if (model.startsWith("gemini") && geminiKey) {
+      const fallbacks = Array.from(/* @__PURE__ */ new Set([model, "gemini-flash-latest", "gemini-2.5-flash"]));
+      for (const m of fallbacks) {
+        try {
+          const resp = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${geminiKey}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+                contents: [{ role: "user", parts: [{ text: userPrompt }] }]
+              })
+            }
+          );
+          if (resp.ok) {
+            const data = await resp.json();
+            const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (text) return text;
+          }
+        } catch {
+        }
+      }
+    } else if (model.startsWith("claude") && anthropicKey) {
+      const resp = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-api-key": anthropicKey, "anthropic-version": "2023-06-01" },
+        body: JSON.stringify({ model, max_tokens: 4096, system: systemPrompt, messages: [{ role: "user", content: userPrompt }] })
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        return data?.content?.[0]?.text || "";
+      }
+    } else if (openaiKey) {
+      const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${openaiKey}` },
+        body: JSON.stringify({
+          model: model.startsWith("gpt") ? model : "gpt-4o-mini",
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt }
+          ],
+          temperature: 0.2
+        })
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        return data?.choices?.[0]?.message?.content || "";
+      }
+    }
+  }
+  if (await isOllamaRunning()) {
+    const baseUrl = getOllamaBaseUrl();
+    const ollamaModel = aiConfig?.model || settings["default_model"] || "qwen2.5-coder:3b";
+    const resp = await fetch(`${baseUrl}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: ollamaModel,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt }
+        ],
+        keep_alive: "30m",
+        options: { num_ctx: 6144, num_predict: 3072, temperature: 0.2 },
+        stream: false
+      })
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      return data?.message?.content || "";
+    }
+  }
+  throw new Error("No active AI provider available (configure a Cloud API key or start local Ollama).");
+}
+function extractCodeBlocks(markdown) {
+  const files = [];
+  const regex = /```(?:hcl|terraform|tf|yaml|yml|json|sh|bash)?\s*\n([\s\S]*?)```/gi;
+  let m;
+  while ((m = regex.exec(markdown)) !== null) {
+    const code = m[1];
+    if (!code?.trim()) continue;
+    const firstLine = code.trim().split("\n")[0].trim();
+    const match = firstLine.match(/^(?:#|\/\/)\s*([a-zA-Z0-9_\-\.\/]+\.[a-zA-Z0-9]+)/);
+    let filename = match ? match[1].trim() : "";
+    if (!filename) {
+      if (code.includes("required_providers")) filename = "providers.tf";
+      else if (code.includes('variable "') && !code.includes('resource "')) filename = "variables.tf";
+      else if (code.includes('output "') && !code.includes('resource "')) filename = "outputs.tf";
+      else if (code.includes('resource "') || code.includes('module "')) filename = "main.tf";
+      else if (code.includes("apiVersion:") && code.includes("kind:")) filename = "k8s/deployment.yaml";
+      else if (code.includes("on:") && code.includes("jobs:")) filename = ".github/workflows/deploy.yml";
+    }
+    if (filename && !files.some((f) => f.filename === filename)) {
+      files.push({ filename, content: code });
+    }
+  }
+  return files;
+}
+async function generateBestPracticeQuestions(prompt, aiConfig) {
+  const sys = 'You are a Principal Cloud Architect. Return ONLY a strict JSON array (no prose) of 4 to 5 targeted DevOps best-practice decision questions for the user request. Each item: {"id":"snake_case","category":"Short Category","question":"...","recommendedOptionId":"opt_id","options":[{"id":"opt_id","label":"Short Label","description":"1-line tradeoff"}]}.';
+  try {
+    const raw = await invokeLlmOnce(sys, `Project request: ${prompt}`, aiConfig);
+    return parseQuestionsJson(raw, prompt);
+  } catch {
+    return buildFallbackQuestions(prompt);
+  }
+}
+async function analyzeAndCreateRun(params) {
+  const runId = `ap-${(0, import_crypto5.randomUUID)().slice(0, 8)}`;
+  const questions = await generateBestPracticeQuestions(params.prompt, params.aiConfig);
+  createAutopilotRun({
+    id: runId,
+    userId: params.userId,
+    workspaceId: params.workspaceId,
+    prompt: params.prompt,
+    status: "questions_ready",
+    questionsJson: JSON.stringify(questions)
+  });
+  return { runId, questions };
+}
+function buildExecutionPlan(runId, options) {
+  const run = getAutopilotRun(runId);
+  if (!run) throw new Error(`Autopilot run ${runId} not found`);
+  const existingTasks = getAutopilotTasksByRun(runId);
+  const questions = JSON.parse(run.questions_json || "[]");
+  const resolvedAnswers = {};
+  for (const q of questions) {
+    const chosen = !options.skipAll && options.answers?.[q.id] ? options.answers[q.id] : q.recommendedOptionId;
+    resolvedAnswers[q.id] = chosen;
+  }
+  const detected = detectCloudAndK8s(run.prompt);
+  const proj = run.workspace_id ? getProjectById(run.workspace_id) : void 0;
+  const projectFolder = proj?.name ? slugifyProjectFolder(proj.name) : `autopilot-${runId.replace(/^ap-/, "")}`;
+  const manifest = {
+    projectFolder,
+    cloudProvider: detected.cloudProvider,
+    region: detected.region,
+    usesKubernetes: detected.usesKubernetes,
+    selectedOptions: resolvedAnswers,
+    filesCreated: []
+  };
+  updateAutopilotRun(runId, {
+    status: "running",
+    answers_json: JSON.stringify(resolvedAnswers),
+    handoff_manifest_json: JSON.stringify(manifest)
+  });
+  if (existingTasks.length > 0) {
+    return { run: getAutopilotRun(runId), tasks: existingTasks, manifest };
+  }
+  const taskDefs = [
+    {
+      agentId: "terraform-devops-expert",
+      stepOrder: 1,
+      title: "Scaffold, Format, Validate & Plan Terraform IaC",
+      status: "pending"
+    },
+    {
+      agentId: "finops-optimizer",
+      stepOrder: 2,
+      title: "FinOps Cost Analysis & Rightsizing Optimization",
+      status: "pending"
+    },
+    {
+      agentId: "k8s-gitops-engineer",
+      stepOrder: 3,
+      title: "Kubernetes & GitOps Manifests",
+      status: detected.usesKubernetes ? "pending" : "skipped"
+    },
+    {
+      agentId: "cicd-pipeline-engineer",
+      stepOrder: 4,
+      title: "CI/CD Pipeline & Security Gate Workflow",
+      status: "pending"
+    }
+  ];
+  const tasks = taskDefs.map(
+    (t) => createAutopilotTask({
+      id: `${runId}-t${t.stepOrder}`,
+      runId,
+      agentId: t.agentId,
+      stepOrder: t.stepOrder,
+      title: t.title,
+      status: t.status
+    })
+  );
+  return { run: getAutopilotRun(runId), tasks, manifest };
+}
+var activeRunLocks = /* @__PURE__ */ new Set();
+async function executeRun(runId, aiConfig) {
+  if (activeRunLocks.has(runId)) return;
+  activeRunLocks.add(runId);
+  try {
+    const run = getAutopilotRun(runId);
+    if (!run) return;
+    let manifest = JSON.parse(run.handoff_manifest_json || "{}");
+    const tasks = getAutopilotTasksByRun(runId);
+    const logTask = (taskId, agentId, msg) => {
+      appendAutopilotTaskLog(taskId, msg);
+      emitRunEvent({ type: "task_log", runId, taskId, agentId, message: msg });
+    };
+    for (const task of tasks) {
+      if (task.status === "completed" || task.status === "skipped") continue;
+      if (task.status === "awaiting_approval") {
+        updateAutopilotRun(runId, { status: "awaiting_approval" });
+        emitRunEvent({ type: "approval_required", runId, taskId: task.id, agentId: task.agent_id, message: "Awaiting human approval before live deployment." });
+        return;
+      }
+      updateAutopilotTask(task.id, { status: "running", error: "" });
+      emitRunEvent({ type: "task_started", runId, taskId: task.id, agentId: task.agent_id, message: task.title });
+      try {
+        const promptAgentId = AGENT_PROMPT_MAP[task.agent_id] || "agent_tf-devops-expert";
+        const sysPrompt = buildSystemPrompt(promptAgentId, void 0, void 0, { compact: aiConfig?.provider === "ollama" });
+        const artifacts = [];
+        if (task.agent_id === "terraform-devops-expert") {
+          logTask(task.id, task.agent_id, `Generating ${manifest.cloudProvider.toUpperCase()} Terraform code in ${manifest.projectFolder}/...`);
+          const userPrompt = `Build the complete Terraform configuration for: "${run.prompt}".
+Target folder: ${manifest.projectFolder}/ (put exact path on line 1 of each code block, e.g. # ${manifest.projectFolder}/main.tf).
+Selected architecture decisions: ${JSON.stringify(manifest.selectedOptions)}.
+Generate providers.tf, variables.tf, main.tf, outputs.tf immediately.`;
+          const llmOut = await invokeLlmOnce(sysPrompt, userPrompt, aiConfig);
+          const blocks = extractCodeBlocks(llmOut);
+          for (const b of blocks) {
+            const w = await writeWorkspaceFile(b.filename, b.content, { skipVerify: true, projectDir: manifest.projectFolder });
+            artifacts.push(w.relPath);
+            if (!manifest.filesCreated.includes(w.relPath)) manifest.filesCreated.push(w.relPath);
+            emitRunEvent({ type: "file_written", runId, taskId: task.id, agentId: task.agent_id, file: w.relPath });
+          }
+          logTask(task.id, task.agent_id, `Saved ${artifacts.length} file(s). Running fmt, validate, Trivy, Infracost & plan...`);
+          let verifyRes = await verifyWorkspaceFile(artifacts[0] || manifest.projectFolder);
+          let retries = 0;
+          while (!verifyRes.validate.success && retries < 2) {
+            retries++;
+            logTask(task.id, task.agent_id, `Validation found ${verifyRes.validate.errorCount} error(s). Auto-fixing (${retries}/2)...`);
+            const fixOut = await invokeLlmOnce(
+              sysPrompt,
+              `Fix these Terraform validation JSON errors and output corrected complete files:
+\`\`\`json
+${JSON.stringify(verifyRes.validate.diagnostics)}
+\`\`\``,
+              aiConfig
+            );
+            const fixBlocks = extractCodeBlocks(fixOut);
+            for (const fb of fixBlocks) {
+              const w = await writeWorkspaceFile(fb.filename, fb.content, { skipVerify: true, projectDir: manifest.projectFolder });
+              if (!artifacts.includes(w.relPath)) artifacts.push(w.relPath);
+            }
+            verifyRes = await verifyWorkspaceFile(artifacts[0] || manifest.projectFolder);
+          }
+          manifest.planSummary = verifyRes.plan.summary;
+          manifest.costSummary = verifyRes.infracost.totalMonthlyCost || "$0.00";
+          logTask(
+            task.id,
+            task.agent_id,
+            `Pre-flight complete: validate=${verifyRes.validate.success ? "PASS" : "WARN"}, trivy=${verifyRes.trivy?.issueCount ?? 0} issue(s), plan=${verifyRes.plan.summary}`
+          );
+          updateAutopilotTask(task.id, {
+            status: "awaiting_approval",
+            artifacts_json: JSON.stringify(artifacts)
+          });
+          updateAutopilotRun(runId, {
+            status: "awaiting_approval",
+            handoff_manifest_json: JSON.stringify(manifest)
+          });
+          emitRunEvent({
+            type: "approval_required",
+            runId,
+            taskId: task.id,
+            agentId: task.agent_id,
+            message: `Human approval required before terraform apply (Plan: ${verifyRes.plan.summary}, Est: ${manifest.costSummary}/mo).`,
+            data: { planSummary: verifyRes.plan.summary, costSummary: manifest.costSummary }
+          });
+          return;
+        }
+        if (task.agent_id === "finops-optimizer") {
+          logTask(task.id, task.agent_id, `Analyzing ${manifest.filesCreated.length} workspace file(s) for cost & rightsizing...`);
+          const userPrompt = `Review the Terraform project in ${manifest.projectFolder}/ for: "${run.prompt}".
+Current files: ${manifest.filesCreated.join(", ")}. Current est: ${manifest.costSummary || "N/A"}.
+Selected FinOps preference: ${manifest.selectedOptions.finops_controls || "graviton_rightsized"}.
+Provide a concise monthly cost comparison and rightsizing report.`;
+          const finopsOut = await invokeLlmOnce(sysPrompt, userPrompt, aiConfig);
+          const reportRes = await writeWorkspaceFile(`${manifest.projectFolder}/FINOPS_REPORT.md`, finopsOut, { skipVerify: true });
+          artifacts.push(reportRes.relPath);
+          if (!manifest.filesCreated.includes(reportRes.relPath)) manifest.filesCreated.push(reportRes.relPath);
+          emitRunEvent({ type: "file_written", runId, taskId: task.id, agentId: task.agent_id, file: reportRes.relPath });
+          logTask(task.id, task.agent_id, `Generated ${reportRes.relPath}.`);
+        }
+        if (task.agent_id === "k8s-gitops-engineer") {
+          logTask(task.id, task.agent_id, `Scaffolding Kubernetes & GitOps manifests in ${manifest.projectFolder}/k8s/...`);
+          const userPrompt = `Generate production Kubernetes / Helm manifests for: "${run.prompt}".
+Handoff context: cloud=${manifest.cloudProvider}, region=${manifest.region}, existing files=${manifest.filesCreated.join(", ")}.
+Put exact path on line 1 of each YAML block under ${manifest.projectFolder}/k8s/ (e.g. # ${manifest.projectFolder}/k8s/deployment.yaml).`;
+          const k8sOut = await invokeLlmOnce(sysPrompt, userPrompt, aiConfig);
+          const blocks = extractCodeBlocks(k8sOut);
+          for (const b of blocks) {
+            const w = await writeWorkspaceFile(b.filename, b.content, { skipVerify: true, projectDir: manifest.projectFolder });
+            artifacts.push(w.relPath);
+            if (!manifest.filesCreated.includes(w.relPath)) manifest.filesCreated.push(w.relPath);
+            emitRunEvent({ type: "file_written", runId, taskId: task.id, agentId: task.agent_id, file: w.relPath });
+          }
+          const kc = await runKubeconform(artifacts[0]);
+          logTask(task.id, task.agent_id, kc.installed ? kc.output : `Saved ${artifacts.length} K8s manifest(s).`);
+        }
+        if (task.agent_id === "cicd-pipeline-engineer") {
+          logTask(task.id, task.agent_id, `Generating CI/CD pipeline with security & approval gates...`);
+          const userPrompt = `Generate a complete CI/CD pipeline for: "${run.prompt}".
+Handoff context: cloud=${manifest.cloudProvider}, files=${manifest.filesCreated.join(", ")}.
+Put exact path on line 1 (e.g. # ${manifest.projectFolder}/.github/workflows/deploy.yml).`;
+          const cicdOut = await invokeLlmOnce(sysPrompt, userPrompt, aiConfig);
+          const blocks = extractCodeBlocks(cicdOut);
+          for (const b of blocks) {
+            const w = await writeWorkspaceFile(b.filename, b.content, { skipVerify: true, projectDir: manifest.projectFolder });
+            artifacts.push(w.relPath);
+            if (!manifest.filesCreated.includes(w.relPath)) manifest.filesCreated.push(w.relPath);
+            emitRunEvent({ type: "file_written", runId, taskId: task.id, agentId: task.agent_id, file: w.relPath });
+          }
+          const al = await runActionlint(artifacts[0]);
+          logTask(task.id, task.agent_id, al.installed ? al.output : `Saved ${artifacts.length} CI/CD workflow file(s).`);
+          await runStructuredVerificationForFiles(artifacts);
+        }
+        updateAutopilotTask(task.id, {
+          status: "completed",
+          artifacts_json: JSON.stringify(artifacts)
+        });
+        updateAutopilotRun(runId, { handoff_manifest_json: JSON.stringify(manifest) });
+        emitRunEvent({ type: "task_completed", runId, taskId: task.id, agentId: task.agent_id, data: { artifacts } });
+      } catch (err) {
+        const errMsg = err?.message || "Task execution failed";
+        updateAutopilotTask(task.id, { status: "failed", error: errMsg });
+        updateAutopilotRun(runId, { status: "failed" });
+        logTask(task.id, task.agent_id, `Error: ${errMsg}`);
+        emitRunEvent({ type: "task_failed", runId, taskId: task.id, agentId: task.agent_id, message: errMsg });
+        return;
+      }
+    }
+    updateAutopilotRun(runId, { status: "completed", handoff_manifest_json: JSON.stringify(manifest) });
+    emitRunEvent({ type: "run_completed", runId, message: "All Autopilot agents completed.", data: manifest });
+  } finally {
+    activeRunLocks.delete(runId);
+  }
+}
+async function approveTask(runId, taskId, options) {
+  const task = getAutopilotTask(taskId);
+  const run = getAutopilotRun(runId);
+  if (!task || !run || task.run_id !== runId) {
+    throw new Error("Autopilot task not found");
+  }
+  if (task.status !== "awaiting_approval") {
+    throw new Error(`Task ${taskId} is not awaiting approval (current status: ${task.status})`);
+  }
+  const manifest = JSON.parse(run.handoff_manifest_json || "{}");
+  if (options?.skipApply) {
+    manifest.applySkipped = true;
+    appendAutopilotTaskLog(taskId, "Human gate: Approved without live terraform apply (dry-run mode).");
+    emitRunEvent({ type: "task_log", runId, taskId, agentId: task.agent_id, message: "Approved (skipped live apply)." });
+  } else {
+    appendAutopilotTaskLog(taskId, "Human gate: Approved! Executing terraform apply...");
+    const effectiveDir = await resolveEffectiveDirectory(manifest.projectFolder);
+    const tfBin = getTfBinary();
+    try {
+      const res = await execInWorkspace(`${tfBin} apply -auto-approve -no-color`, effectiveDir, process.env, { allowNetwork: true, timeoutMs: 12e4 });
+      appendAutopilotTaskLog(taskId, res.stdout.slice(0, 1500) || "terraform apply completed.");
+    } catch (err) {
+      const msg = (err.stderr || err.message || "apply failed").slice(0, 500);
+      appendAutopilotTaskLog(taskId, `terraform apply failed: ${msg}`);
+      updateAutopilotTask(taskId, { status: "failed", error: msg });
+      updateAutopilotRun(runId, { status: "failed" });
+      emitRunEvent({ type: "task_failed", runId, taskId, agentId: task.agent_id, message: msg });
+      return getAutopilotTask(taskId);
+    }
+  }
+  const updated = updateAutopilotTask(taskId, { status: "completed" });
+  updateAutopilotRun(runId, { status: "running", handoff_manifest_json: JSON.stringify(manifest) });
+  emitRunEvent({ type: "task_completed", runId, taskId, agentId: task.agent_id });
+  executeRun(runId, options?.aiConfig).catch((e) => console.error("[Autopilot] Resume error:", e));
+  return updated;
+}
+async function retryTask(runId, taskId, aiConfig) {
+  const task = getAutopilotTask(taskId);
+  const run = getAutopilotRun(runId);
+  if (!task || !run || task.run_id !== runId) {
+    throw new Error("Autopilot task not found");
+  }
+  const updated = updateAutopilotTask(taskId, { status: "pending", error: "" });
+  updateAutopilotRun(runId, { status: "running" });
+  executeRun(runId, aiConfig).catch((e) => console.error("[Autopilot] Retry error:", e));
+  return updated;
+}
+
+// src/routes/autopilot.ts
+async function autopilotRoutes(fastify2) {
+  fastify2.post("/api/autopilot/analyze", async (request, reply) => {
+    try {
+      const userId = request.headers["x-user-id"] || "";
+      const body = request.body || {};
+      if (!body.prompt || !body.prompt.trim()) {
+        return reply.status(400).send({ error: "prompt is required" });
+      }
+      const result = await analyzeAndCreateRun({
+        prompt: body.prompt.trim(),
+        userId,
+        workspaceId: body.workspaceId || "",
+        aiConfig: { provider: body.provider, model: body.model }
+      });
+      return result;
+    } catch (err) {
+      fastify2.log.error(err);
+      return reply.status(500).send({ error: err.message || "Failed to analyze prompt" });
+    }
+  });
+  fastify2.post("/api/autopilot/:runId/start", async (request, reply) => {
+    try {
+      const { runId } = request.params;
+      const body = request.body || {};
+      const plan = buildExecutionPlan(runId, { answers: body.answers, skipAll: body.skipAll });
+      executeRun(runId, { provider: body.provider, model: body.model }).catch(
+        (e) => fastify2.log.error({ err: e }, "Autopilot executeRun error")
+      );
+      return { success: true, run: plan.run, tasks: plan.tasks, manifest: plan.manifest };
+    } catch (err) {
+      fastify2.log.error(err);
+      return reply.status(400).send({ error: err.message || "Failed to start autopilot run" });
+    }
+  });
+  fastify2.get("/api/autopilot/:runId/stream", async (request, reply) => {
+    const { runId } = request.params;
+    const run = getAutopilotRun(runId);
+    if (!run) {
+      return reply.status(404).send({ error: "Autopilot run not found" });
+    }
+    reply.hijack();
+    reply.raw.setHeader("Content-Type", "text/event-stream");
+    reply.raw.setHeader("Cache-Control", "no-cache");
+    reply.raw.setHeader("Connection", "keep-alive");
+    const send = (payload) => {
+      try {
+        reply.raw.write(`data: ${JSON.stringify(payload)}
+
+`);
+      } catch {
+      }
+    };
+    send({
+      type: "snapshot",
+      runId,
+      run: getAutopilotRun(runId),
+      tasks: getAutopilotTasksByRun(runId)
+    });
+    const unsubscribe = subscribeRunEvents(runId, (ev) => {
+      send({
+        ...ev,
+        run: getAutopilotRun(runId),
+        tasks: getAutopilotTasksByRun(runId)
+      });
+    });
+    const heartbeat = setInterval(() => {
+      try {
+        reply.raw.write(": keepalive\n\n");
+      } catch {
+      }
+    }, 15e3);
+    request.raw.on("close", () => {
+      clearInterval(heartbeat);
+      unsubscribe();
+    });
+  });
+  fastify2.post("/api/autopilot/:runId/tasks/:taskId/approve", async (request, reply) => {
+    try {
+      const { runId, taskId } = request.params;
+      const body = request.body || {};
+      const task = await approveTask(runId, taskId, {
+        skipApply: body.skipApply,
+        aiConfig: { provider: body.provider, model: body.model }
+      });
+      return { success: true, task, run: getAutopilotRun(runId), tasks: getAutopilotTasksByRun(runId) };
+    } catch (err) {
+      fastify2.log.error(err);
+      return reply.status(400).send({ error: err.message || "Failed to approve task" });
+    }
+  });
+  fastify2.post("/api/autopilot/:runId/tasks/:taskId/retry", async (request, reply) => {
+    try {
+      const { runId, taskId } = request.params;
+      const body = request.body || {};
+      const task = await retryTask(runId, taskId, { provider: body.provider, model: body.model });
+      return { success: true, task, run: getAutopilotRun(runId), tasks: getAutopilotTasksByRun(runId) };
+    } catch (err) {
+      fastify2.log.error(err);
+      return reply.status(400).send({ error: err.message || "Failed to retry task" });
+    }
+  });
+  fastify2.get("/api/autopilot/runs", async (request, reply) => {
+    try {
+      const userId = request.headers["x-user-id"] || "";
+      const runs = listAutopilotRuns(userId);
+      return { runs };
+    } catch (err) {
+      fastify2.log.error(err);
+      return reply.status(500).send({ error: "Failed to list autopilot runs" });
+    }
+  });
+  fastify2.get("/api/autopilot/:runId", async (request, reply) => {
+    const { runId } = request.params;
+    const run = getAutopilotRun(runId);
+    if (!run) {
+      return reply.status(404).send({ error: "Autopilot run not found" });
+    }
+    const tasks = getAutopilotTasksByRun(runId);
+    return { run, tasks };
+  });
+}
+
 // src/server.ts
 var server = (0, import_fastify.default)({ logger: true });
 server.register(chatRoutes);
 server.register(workspaceRoutes);
 server.register(authAndSettingsRoutes);
 server.register(mcpRoutes);
+server.register(autopilotRoutes);
 server.get("/health", async (request, reply) => {
   return { status: "ok" };
 });
