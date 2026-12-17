@@ -88583,6 +88583,30 @@ async function analyzeAndCreateRun(params) {
   });
   return { runId, questions };
 }
+function normalizeAutopilotFilename(rawFilename, domain, projectFolder, index = 0) {
+  let clean = rawFilename.replace(/\\/g, "/").replace(/^(\.\/|workspace\/)/i, "").replace(/^\/+/, "");
+  if (clean.startsWith(`${projectFolder}/`)) {
+    clean = clean.slice(projectFolder.length + 1);
+  }
+  clean = clean.replace(/^autopilot-[a-z0-9-]+\//i, "");
+  if (domain === "terraform") {
+    clean = clean.replace(/^terraform\//i, "");
+    return `${projectFolder}/terraform/${clean || "main.tf"}`;
+  }
+  if (domain === "finops") {
+    return `${projectFolder}/finops/FINOPS_REPORT.md`;
+  }
+  if (domain === "k8s") {
+    clean = clean.replace(/^(k8s|kubernetes)\//i, "");
+    return `${projectFolder}/k8s/${clean || "deployment.yaml"}`;
+  }
+  clean = clean.replace(/^(cicd|\.github\/workflows)\//i, "");
+  const base = clean.split("/").pop() || "pipeline.yml";
+  if (index === 0 || base === "deploy.yml" || base === "ci.yml" || base === "terraform.yml") {
+    return `${projectFolder}/CICD/pipeline.yml`;
+  }
+  return `${projectFolder}/CICD/${base}`;
+}
 function buildExecutionPlan(runId, options) {
   const run = getAutopilotRun(runId);
   if (!run) throw new Error(`Autopilot run ${runId} not found`);
@@ -88611,7 +88635,7 @@ function buildExecutionPlan(runId, options) {
   }
   const detected = detectCloudAndK8s(run.prompt);
   const proj = run.workspace_id ? getProjectById(run.workspace_id) : void 0;
-  const projectFolder = proj?.name ? slugifyProjectFolder(proj.name) : `autopilot-${runId.replace(/^ap-/, "")}`;
+  const projectFolder = proj?.name ? slugifyProjectFolder(proj.name) : "Default-Project";
   const manifest = {
     projectFolder,
     cloudProvider: detected.cloudProvider,
@@ -88693,18 +88717,19 @@ async function executeRun(runId, aiConfig) {
         const sysPrompt = buildSystemPrompt(promptAgentId, void 0, void 0, { compact: aiConfig?.provider === "ollama" });
         const artifacts = [];
         if (task.agent_id === "terraform-devops-expert") {
-          logTask(task.id, task.agent_id, `Generating ${manifest.cloudProvider.toUpperCase()} Terraform code in ${manifest.projectFolder}/...`);
+          const tfDir = `${manifest.projectFolder}/terraform`;
+          logTask(task.id, task.agent_id, `Generating ${manifest.cloudProvider.toUpperCase()} Terraform code in ${tfDir}/...`);
           const userPrompt = `AUTOPILOT EXECUTION MODE (DO NOT ASK QUESTIONS \u2014 GENERATE ALL FILES NOW).
 Build the complete Terraform configuration for: "${run.prompt}".
-Target folder: ${manifest.projectFolder}/ (put exact path on line 1 of each separate code block).
+Target folder: ${tfDir}/ (put exact path on line 1 of each separate code block).
 Selected architecture decisions: ${JSON.stringify(manifest.selectedOptions)}.
-You MUST output 4 separate code blocks: # ${manifest.projectFolder}/providers.tf, # ${manifest.projectFolder}/variables.tf, # ${manifest.projectFolder}/main.tf (with real resource blocks!), and # ${manifest.projectFolder}/outputs.tf.`;
+You MUST output 4 separate code blocks: # ${tfDir}/providers.tf, # ${tfDir}/variables.tf, # ${tfDir}/main.tf (with real resource blocks!), and # ${tfDir}/outputs.tf.`;
           const llmOut = await invokeLlmOnce(sysPrompt, userPrompt, aiConfig);
           let blocks = extractCodeBlocks(llmOut);
           const hasResources = blocks.some((b) => b.content.includes('resource "') || b.content.includes('module "'));
           if (!hasResources) {
             logTask(task.id, task.agent_id, "No resource blocks detected yet \u2014 requesting main.tf, variables.tf, and outputs.tf...");
-            const followUp = `You only output providers/boilerplate without actual infrastructure resources. Immediately output separate complete code blocks for # ${manifest.projectFolder}/variables.tf, # ${manifest.projectFolder}/main.tf (with real Terraform resource blocks for "${run.prompt}"), and # ${manifest.projectFolder}/outputs.tf.`;
+            const followUp = `You only output providers/boilerplate without actual infrastructure resources. Immediately output separate complete code blocks for # ${tfDir}/variables.tf, # ${tfDir}/main.tf (with real Terraform resource blocks for "${run.prompt}"), and # ${tfDir}/outputs.tf.`;
             const followOut = await invokeLlmOnce(sysPrompt, followUp, aiConfig);
             const extraBlocks = extractCodeBlocks(followOut);
             for (const eb of extraBlocks) {
@@ -88714,13 +88739,14 @@ You MUST output 4 separate code blocks: # ${manifest.projectFolder}/providers.tf
             }
           }
           for (const b of blocks) {
-            const w = await writeWorkspaceFile(b.filename, b.content, { skipVerify: true, projectDir: manifest.projectFolder });
+            const targetPath = normalizeAutopilotFilename(b.filename, "terraform", manifest.projectFolder);
+            const w = await writeWorkspaceFile(targetPath, b.content, { skipVerify: true });
             artifacts.push(w.relPath);
             if (!manifest.filesCreated.includes(w.relPath)) manifest.filesCreated.push(w.relPath);
             emitRunEvent({ type: "file_written", runId, taskId: task.id, agentId: task.agent_id, file: w.relPath });
           }
-          logTask(task.id, task.agent_id, `Saved ${artifacts.length} file(s). Running fmt, validate, Trivy, Infracost & plan...`);
-          let verifyRes = await verifyWorkspaceFile(artifacts[0] || manifest.projectFolder);
+          logTask(task.id, task.agent_id, `Saved ${artifacts.length} file(s) in ${tfDir}/. Running fmt, validate, Trivy, Infracost & plan...`);
+          let verifyRes = await verifyWorkspaceFile(artifacts[0] || tfDir);
           let retries = 0;
           while (!verifyRes.validate.success && retries < 2) {
             retries++;
@@ -88735,44 +88761,30 @@ ${JSON.stringify(verifyRes.validate.diagnostics)}
             );
             const fixBlocks = extractCodeBlocks(fixOut);
             for (const fb of fixBlocks) {
-              const w = await writeWorkspaceFile(fb.filename, fb.content, { skipVerify: true, projectDir: manifest.projectFolder });
+              const targetPath = normalizeAutopilotFilename(fb.filename, "terraform", manifest.projectFolder);
+              const w = await writeWorkspaceFile(targetPath, fb.content, { skipVerify: true });
               if (!artifacts.includes(w.relPath)) artifacts.push(w.relPath);
             }
-            verifyRes = await verifyWorkspaceFile(artifacts[0] || manifest.projectFolder);
+            verifyRes = await verifyWorkspaceFile(artifacts[0] || tfDir);
           }
           manifest.planSummary = verifyRes.plan.summary;
           manifest.costSummary = verifyRes.infracost.totalMonthlyCost || "$0.00";
+          manifest.applySkipped = true;
           logTask(
             task.id,
             task.agent_id,
-            `Pre-flight complete: validate=${verifyRes.validate.success ? "PASS" : "WARN"}, trivy=${verifyRes.trivy?.issueCount ?? 0} issue(s), plan=${verifyRes.plan.summary}`
+            `Pre-flight complete: validate=${verifyRes.validate.success ? "PASS" : "WARN"}, trivy=${verifyRes.trivy?.issueCount ?? 0} issue(s), plan=${verifyRes.plan.summary}, est=${manifest.costSummary}/mo (apply left for engineer)`
           );
-          updateAutopilotTask(task.id, {
-            status: "awaiting_approval",
-            artifacts_json: JSON.stringify(artifacts)
-          });
-          updateAutopilotRun(runId, {
-            status: "awaiting_approval",
-            handoff_manifest_json: JSON.stringify(manifest)
-          });
-          emitRunEvent({
-            type: "approval_required",
-            runId,
-            taskId: task.id,
-            agentId: task.agent_id,
-            message: `Human approval required before terraform apply (Plan: ${verifyRes.plan.summary}, Est: ${manifest.costSummary}/mo).`,
-            data: { planSummary: verifyRes.plan.summary, costSummary: manifest.costSummary }
-          });
-          return;
         }
         if (task.agent_id === "finops-optimizer") {
           logTask(task.id, task.agent_id, `Analyzing ${manifest.filesCreated.length} workspace file(s) for cost & rightsizing...`);
-          const userPrompt = `Review the Terraform project in ${manifest.projectFolder}/ for: "${run.prompt}".
+          const userPrompt = `Review the Terraform project in ${manifest.projectFolder}/terraform/ for: "${run.prompt}".
 Current files: ${manifest.filesCreated.join(", ")}. Current est: ${manifest.costSummary || "N/A"}.
 Selected FinOps preference: ${manifest.selectedOptions.finops_controls || "graviton_rightsized"}.
 Provide a concise monthly cost comparison and rightsizing report.`;
           const finopsOut = await invokeLlmOnce(sysPrompt, userPrompt, aiConfig);
-          const reportRes = await writeWorkspaceFile(`${manifest.projectFolder}/FINOPS_REPORT.md`, finopsOut, { skipVerify: true });
+          const reportPath = normalizeAutopilotFilename("FINOPS_REPORT.md", "finops", manifest.projectFolder);
+          const reportRes = await writeWorkspaceFile(reportPath, finopsOut, { skipVerify: true });
           artifacts.push(reportRes.relPath);
           if (!manifest.filesCreated.includes(reportRes.relPath)) manifest.filesCreated.push(reportRes.relPath);
           emitRunEvent({ type: "file_written", runId, taskId: task.id, agentId: task.agent_id, file: reportRes.relPath });
@@ -88786,7 +88798,8 @@ Put exact path on line 1 of each YAML block under ${manifest.projectFolder}/k8s/
           const k8sOut = await invokeLlmOnce(sysPrompt, userPrompt, aiConfig);
           const blocks = extractCodeBlocks(k8sOut);
           for (const b of blocks) {
-            const w = await writeWorkspaceFile(b.filename, b.content, { skipVerify: true, projectDir: manifest.projectFolder });
+            const targetPath = normalizeAutopilotFilename(b.filename, "k8s", manifest.projectFolder);
+            const w = await writeWorkspaceFile(targetPath, b.content, { skipVerify: true });
             artifacts.push(w.relPath);
             if (!manifest.filesCreated.includes(w.relPath)) manifest.filesCreated.push(w.relPath);
             emitRunEvent({ type: "file_written", runId, taskId: task.id, agentId: task.agent_id, file: w.relPath });
@@ -88795,14 +88808,16 @@ Put exact path on line 1 of each YAML block under ${manifest.projectFolder}/k8s/
           logTask(task.id, task.agent_id, kc.installed ? kc.output : `Saved ${artifacts.length} K8s manifest(s).`);
         }
         if (task.agent_id === "cicd-pipeline-engineer") {
-          logTask(task.id, task.agent_id, `Generating CI/CD pipeline with security & approval gates...`);
+          logTask(task.id, task.agent_id, `Generating CI/CD pipeline in ${manifest.projectFolder}/CICD/...`);
           const userPrompt = `Generate a complete CI/CD pipeline for: "${run.prompt}".
 Handoff context: cloud=${manifest.cloudProvider}, files=${manifest.filesCreated.join(", ")}.
-Put exact path on line 1 (e.g. # ${manifest.projectFolder}/.github/workflows/deploy.yml).`;
+Put exact path on line 1 (e.g. # ${manifest.projectFolder}/CICD/pipeline.yml).`;
           const cicdOut = await invokeLlmOnce(sysPrompt, userPrompt, aiConfig);
           const blocks = extractCodeBlocks(cicdOut);
-          for (const b of blocks) {
-            const w = await writeWorkspaceFile(b.filename, b.content, { skipVerify: true, projectDir: manifest.projectFolder });
+          for (let idx = 0; idx < blocks.length; idx++) {
+            const b = blocks[idx];
+            const targetPath = normalizeAutopilotFilename(b.filename, "cicd", manifest.projectFolder, idx);
+            const w = await writeWorkspaceFile(targetPath, b.content, { skipVerify: true });
             artifacts.push(w.relPath);
             if (!manifest.filesCreated.includes(w.relPath)) manifest.filesCreated.push(w.relPath);
             emitRunEvent({ type: "file_written", runId, taskId: task.id, agentId: task.agent_id, file: w.relPath });

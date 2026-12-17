@@ -254,25 +254,6 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
     }
   };
 
-  const handleApprove = async (taskId: string, skipApply: boolean) => {
-    if (!runId || actionBusy) return;
-    setActionBusy(true);
-    try {
-      const res = await fetch(`/api/autopilot/${runId}/tasks/${taskId}/approve`, {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify({ skipApply, provider: apProvider, model: apModel })
-      });
-      const data = await res.json();
-      if (data.run) setRun(data.run);
-      if (data.tasks) setTasks(data.tasks);
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setActionBusy(false);
-    }
-  };
-
   const handleRetry = async (taskId: string) => {
     if (!runId || actionBusy) return;
     setActionBusy(true);
@@ -307,7 +288,6 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
   };
 
   const manifest = run?.handoff_manifest_json ? (() => { try { return JSON.parse(run.handoff_manifest_json); } catch { return {}; } })() : {};
-  const approvalTask = tasks.find((t) => t.status === 'awaiting_approval');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'auto', padding: '24px', background: 'var(--bg)', color: 'var(--text)' }}>
@@ -318,10 +298,30 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
             <span>🚀</span> TerraMind Autopilot
           </h2>
           <div style={{ fontSize: '13px', color: 'var(--muted)', marginTop: '3px' }}>
-            Multi-agent DevOps project builder — orchestrates Terraform, FinOps, Kubernetes, and CI/CD with approval gates.
+            Multi-agent DevOps project builder — orchestrates Terraform, FinOps, Kubernetes, and CI/CD.
           </div>
         </div>
-        <div style={{ display: 'flex', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          {stage === 'execution' && manifest.costSummary && (
+            <div
+              title={`Projected Monthly Cost (${currency})`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '6px 12px',
+                borderRadius: '999px',
+                background: 'rgba(16, 185, 129, 0.12)',
+                border: '1px solid rgba(16, 185, 129, 0.3)',
+                color: '#10b981',
+                fontSize: '12.5px',
+                fontWeight: 700
+              }}
+            >
+              <span>💰 Est. Cost:</span>
+              <span>{formatCost(manifest.costSummary, currency)}/mo</span>
+            </div>
+          )}
           {stage !== 'intake' && (
             <button
               type="button"
@@ -510,7 +510,17 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
                 </div>
                 <div style={{ fontSize: '13px', marginTop: '2px', color: 'var(--text)' }}>{prompt || run?.prompt}</div>
               </div>
-              <div style={{ display: 'flex', gap: '6px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                {manifest.projectFolder && (
+                  <span style={{ fontSize: '11.5px', padding: '4px 9px', borderRadius: '6px', background: 'var(--bg)', border: '1px solid var(--border)', color: 'var(--muted)', fontFamily: 'monospace' }}>
+                    📁 {manifest.projectFolder}/
+                  </span>
+                )}
+                {manifest.costSummary && (
+                  <span style={{ fontSize: '11.5px', fontWeight: 700, padding: '4px 10px', borderRadius: '6px', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.28)', color: '#10b981' }}>
+                    💰 {formatCost(manifest.costSummary, currency)}/mo
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() => setEditingPrompt(true)}
@@ -634,36 +644,6 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
       {/* Stage 3: Live Multi-Agent Execution Board */}
       {stage === 'execution' && (
         <div style={{ maxWidth: '980px', width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {/* Approval Gate Banner */}
-          {approvalTask && (
-            <div style={{ padding: '14px 16px', borderRadius: '10px', background: 'rgba(245,158,11,0.12)', border: '1.5px solid #f59e0b', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-              <div>
-                <div style={{ fontWeight: 700, fontSize: '13.5px', color: '#f59e0b' }}>🛡️ Human Approval Gate — Pre-Flight Verified</div>
-                <div style={{ fontSize: '12px', color: 'var(--text)', marginTop: '2px' }}>
-                  Plan: <strong>{manifest.planSummary || 'Ready'}</strong> · Est. Cost: <strong>{formatCost(manifest.costSummary || '0', currency)}/mo ({currency})</strong> · Folder: <code>{manifest.projectFolder}/</code>
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <button
-                  type="button"
-                  disabled={actionBusy}
-                  onClick={() => handleApprove(approvalTask.id, true)}
-                  style={{ padding: '7px 12px', borderRadius: '7px', border: '1px solid var(--border)', background: 'var(--side)', color: 'var(--text)', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
-                >
-                  Skip Apply (Continue Agents)
-                </button>
-                <button
-                  type="button"
-                  disabled={actionBusy}
-                  onClick={() => handleApprove(approvalTask.id, false)}
-                  style={{ padding: '7px 14px', borderRadius: '7px', border: 'none', background: '#10b981', color: '#fff', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
-                >
-                  Approve &amp; Deploy (terraform apply)
-                </button>
-              </div>
-            </div>
-          )}
-
           {/* 4-Agent Pipeline Cards */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
             {tasks.map((task) => {
@@ -698,9 +678,13 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
 
                   {artifacts.length > 0 && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11px', fontFamily: 'monospace' }}>
-                      {artifacts.map((f) => (
+                      {artifacts.map((f) => {
+                        const displayName = manifest.projectFolder && f.startsWith(`${manifest.projectFolder}/`)
+                          ? f.slice(manifest.projectFolder.length + 1)
+                          : f;
+                        return (
                         <div key={f} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', padding: '3px 6px', borderRadius: '5px', background: 'var(--bg)', border: '1px solid var(--border)' }}>
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>📄 {f}</span>
+                          <span title={f} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>📄 {displayName}</span>
                           <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
                             <button
                               type="button"
@@ -720,7 +704,8 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
                             </a>
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
 
