@@ -800,7 +800,8 @@ export default async function chatRoutes(fastify: FastifyInstance) {
       kind: 'chat',
       label: latestUserMsg?.content || 'Chat request',
       provider,
-      model
+      model,
+      targetId: conversationId
     });
 
     const assistantMessageId = randomUUID();

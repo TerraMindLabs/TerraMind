@@ -6,6 +6,7 @@ export interface ActiveProcessInfo {
   label: string;
   provider?: string;
   model?: string;
+  targetId?: string;
   startedAt: string;
   elapsedMs: number;
 }
@@ -16,6 +17,7 @@ interface TrackedProcess {
   label: string;
   provider?: string;
   model?: string;
+  targetId?: string;
   startedAtMs: number;
   startedAt: string;
   abortController: AbortController;
@@ -30,6 +32,7 @@ export function registerProcess(opts: {
   label: string;
   provider?: string;
   model?: string;
+  targetId?: string;
   onStop?: () => void;
 }): { id: string; signal: AbortSignal; controller: AbortController; finish: () => void } {
   const controller = new AbortController();
@@ -41,6 +44,7 @@ export function registerProcess(opts: {
     label: cleanLabel,
     provider: opts.provider,
     model: opts.model,
+    targetId: opts.targetId,
     startedAtMs: Date.now(),
     startedAt: new Date().toISOString(),
     abortController: controller,
@@ -64,6 +68,7 @@ export function listActiveProcesses(): ActiveProcessInfo[] {
     label: p.label,
     provider: p.provider,
     model: p.model,
+    targetId: p.targetId,
     startedAt: p.startedAt,
     elapsedMs: Math.max(0, now - p.startedAtMs)
   }));

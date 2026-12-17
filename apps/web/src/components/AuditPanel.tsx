@@ -74,6 +74,47 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
   const [hoveredToolId, setHoveredToolId] = useState<string | null>(null);
   const [hoveredToolDesc, setHoveredToolDesc] = useState<string | null>(null);
   const [syncedFiles, setSyncedFiles] = useState<WorkspaceFile[]>(workspaceFiles);
+  const [uploading, setUploading] = useState(false);
+  const [uploadNote, setUploadNote] = useState<string | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  const handleUploadFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setUploading(true);
+    setUploadNote(null);
+    let savedPaths: string[] = [];
+    try {
+      for (const file of files) {
+        const content = await file.text();
+        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const targetPath = `uploaded/${safeName}`;
+        const res = await fetch('/api/workspace/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: targetPath, content })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          savedPaths.push(data.relPath || targetPath);
+        }
+      }
+      const wsRes = await fetch('/api/workspace');
+      if (wsRes.ok) {
+        const wsData = await wsRes.json();
+        if (wsData?.files) setSyncedFiles(wsData.files);
+      }
+      if (savedPaths.length > 0) {
+        setSelectedTargetFile(savedPaths[0]);
+        setUploadNote(`✓ Uploaded ${savedPaths.length} file(s) to uploaded/`);
+      }
+    } catch {
+      setUploadNote('⚠️ Failed to upload one or more files');
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
 
   useEffect(() => {
     setSyncedFiles(workspaceFiles);
@@ -211,11 +252,43 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
 
       {/* Body Content */}
       <div className="sidebar-scroll" style={{ padding: '12px 14px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        {/* Target Selector */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-          <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase' }}>
-            Target File / Scope
-          </label>
+        {/* Target Selector & Upload */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase' }}>
+              Target File / Scope
+            </label>
+            <button
+              type="button"
+              disabled={uploading || isRunning}
+              onClick={() => fileInputRef.current?.click()}
+              style={{
+                padding: '3px 8px',
+                borderRadius: '5px',
+                border: '1px solid var(--border)',
+                background: 'var(--bg)',
+                color: 'var(--accent)',
+                fontSize: '11px',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              {uploading ? '⏳ Uploading...' : '📤 Upload Files'}
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept=".tf,.tfvars,.hcl,.yml,.yaml,.json,.rego,.sh,.md,.txt,Dockerfile"
+              onChange={handleUploadFiles}
+              style={{ display: 'none' }}
+            />
+          </div>
+          {uploadNote && (
+            <div style={{ fontSize: '11px', color: uploadNote.startsWith('✓') ? '#10b981' : '#ef4444', fontWeight: 600 }}>
+              {uploadNote}
+            </div>
+          )}
           <select
             value={selectedTargetFile}
             onChange={(e) => setSelectedTargetFile(e.target.value)}

@@ -6,6 +6,7 @@ interface ActiveProcess {
   label: string;
   provider?: string;
   model?: string;
+  targetId?: string;
   startedAt: string;
   elapsedMs: number;
 }
@@ -13,9 +14,10 @@ interface ActiveProcess {
 interface ProcessesViewProps {
   onClose: () => void;
   onCountChange?: (count: number) => void;
+  onOpenProcess?: (proc: ActiveProcess) => void;
 }
 
-export const ProcessesView: React.FC<ProcessesViewProps> = ({ onClose, onCountChange }) => {
+export const ProcessesView: React.FC<ProcessesViewProps> = ({ onClose, onCountChange, onOpenProcess }) => {
   const [processes, setProcesses] = useState<ActiveProcess[]>([]);
   const [loading, setLoading] = useState(true);
   const [stoppingId, setStoppingId] = useState<string | null>(null);
@@ -171,24 +173,44 @@ export const ProcessesView: React.FC<ProcessesViewProps> = ({ onClose, onCountCh
                     {proc.label}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  disabled={stoppingId === proc.id}
-                  onClick={() => handleStop(proc.id)}
-                  style={{
-                    padding: '7px 14px',
-                    borderRadius: '8px',
-                    border: '1px solid rgba(239, 68, 68, 0.45)',
-                    background: 'rgba(239, 68, 68, 0.12)',
-                    color: '#ef4444',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    flexShrink: 0
-                  }}
-                >
-                  {stoppingId === proc.id ? 'Stopping...' : '⏹ End Process'}
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                  {onOpenProcess && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenProcess(proc)}
+                      style={{
+                        padding: '7px 12px',
+                        borderRadius: '8px',
+                        border: '1px solid var(--border)',
+                        background: 'var(--bg)',
+                        color: 'var(--text)',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {proc.kind === 'autopilot' ? '↗ Open Run' : '↗ Open Chat'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={stoppingId === proc.id}
+                    onClick={() => handleStop(proc.id)}
+                    style={{
+                      padding: '7px 14px',
+                      borderRadius: '8px',
+                      border: '1px solid rgba(239, 68, 68, 0.45)',
+                      background: 'rgba(239, 68, 68, 0.12)',
+                      color: '#ef4444',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      flexShrink: 0
+                    }}
+                  >
+                    {stoppingId === proc.id ? 'Stopping...' : '⏹ End Process'}
+                  </button>
+                </div>
               </div>
             ))}
           </div>

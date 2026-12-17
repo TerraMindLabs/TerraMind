@@ -247,6 +247,7 @@ function App() {
   const [settingsTab] = useState<'keys' | 'enterprise' | 'ollama'>('keys');
   const [railTab, setRailTab] = useState<RailTab>('chats');
   const [activeProcessCount, setActiveProcessCount] = useState(0);
+  const [selectedAutopilotRunId, setSelectedAutopilotRunId] = useState<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -841,6 +842,7 @@ function App() {
             model={model}
             workspaceId={selectedProjectId}
             currentUser={currentUser}
+            externalRunId={selectedAutopilotRunId}
             onClose={() => setRailTab('chats')}
             onOpenWorkspaceAudit={() => {
               refreshWorkspaceFiles();
@@ -854,6 +856,18 @@ function App() {
           <ProcessesView
             onClose={() => setRailTab('chats')}
             onCountChange={(cnt) => setActiveProcessCount(cnt)}
+            onOpenProcess={(proc) => {
+              if (proc.kind === 'autopilot') {
+                sessionStorage.setItem('terramind_autopilot_run_id', proc.id);
+                setSelectedAutopilotRunId(proc.id);
+                setRailTab('autopilot');
+              } else {
+                if (proc.targetId) {
+                  loadConversation(proc.targetId);
+                }
+                setRailTab('chats');
+              }
+            }}
           />
         )}
         {railTab !== 'settings' && railTab !== 'autopilot' && railTab !== 'processes' && (

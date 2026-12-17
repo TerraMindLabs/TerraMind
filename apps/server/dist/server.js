@@ -10096,6 +10096,33 @@ var require_constants2 = __commonJS({
     9007199254740991;
     var MAX_SAFE_COMPONENT_LENGTH = 16;
     var MAX_SAFE_BUILD_LENGTH = MAX_LENGTH - 6;
+    var WHITESPACE_CHARACTERS = [
+      "	",
+      "\n",
+      "\v",
+      "\f",
+      "\r",
+      " ",
+      "\xA0",
+      "\u1680",
+      "\u2000",
+      "\u2001",
+      "\u2002",
+      "\u2003",
+      "\u2004",
+      "\u2005",
+      "\u2006",
+      "\u2007",
+      "\u2008",
+      "\u2009",
+      "\u200A",
+      "\u2028",
+      "\u2029",
+      "\u202F",
+      "\u205F",
+      "\u3000",
+      "\uFEFF"
+    ];
     var RELEASE_TYPES = [
       "major",
       "premajor",
@@ -10110,6 +10137,7 @@ var require_constants2 = __commonJS({
       MAX_SAFE_COMPONENT_LENGTH,
       MAX_SAFE_BUILD_LENGTH,
       MAX_SAFE_INTEGER,
+      WHITESPACE_CHARACTERS,
       RELEASE_TYPES,
       SEMVER_SPEC_VERSION,
       FLAG_INCLUDE_PRERELEASE: 1,
@@ -11006,6 +11034,197 @@ var require_lrucache = __commonJS({
   }
 });
 
+// ../../node_modules/fastify/node_modules/semver/internal/trim-comparator-whitespace.js
+var require_trim_comparator_whitespace = __commonJS({
+  "../../node_modules/fastify/node_modules/semver/internal/trim-comparator-whitespace.js"(exports2, module2) {
+    "use strict";
+    var {
+      MAX_LENGTH,
+      MAX_SAFE_BUILD_LENGTH,
+      WHITESPACE_CHARACTERS
+    } = require_constants2();
+    var whitespace = new Uint8Array(65536);
+    for (const char of WHITESPACE_CHARACTERS) {
+      whitespace[char.charCodeAt(0)] = 1;
+    }
+    var isWhitespace = (char) => char !== void 0 && whitespace[char.charCodeAt(0)] === 1;
+    var isVersionPrefix = (char) => char === "v" || char === "=" || isWhitespace(char);
+    var isDigit = (char) => char !== void 0 && char >= "0" && char <= "9";
+    var isLetter = (char) => char !== void 0 && (char >= "a" && char <= "z" || char >= "A" && char <= "Z");
+    var isIdentifierCharacter = (char) => isDigit(char) || isLetter(char) || char === "-";
+    var isVersionStart = (char) => isDigit(char) || char === "x" || char === "X" || char === "*";
+    var findDigitsEndIndex = (range, start2, limit, digitRuns) => {
+      if (!isDigit(range[start2])) {
+        return start2;
+      }
+      if (start2 >= digitRuns.start && start2 < digitRuns.end) {
+        return Math.min(start2 + limit, digitRuns.end);
+      }
+      if (start2 >= digitRuns.previousStart && start2 < digitRuns.previousEnd) {
+        return Math.min(start2 + limit, digitRuns.previousEnd);
+      }
+      let end = start2 + 1;
+      while (isDigit(range[end])) {
+        end++;
+      }
+      digitRuns.previousStart = digitRuns.start;
+      digitRuns.previousEnd = digitRuns.end;
+      digitRuns.start = start2;
+      digitRuns.end = end;
+      return Math.min(start2 + limit, end);
+    };
+    var findVersionNumberEndIndex = (range, start2, loose, digitRuns) => {
+      if (!loose && range[start2] === "0") {
+        return start2 + 1;
+      }
+      return findDigitsEndIndex(range, start2, loose ? MAX_LENGTH : MAX_LENGTH + 1, digitRuns);
+    };
+    var findPrereleaseIdentifierEndIndex = (range, start2, loose, digitRuns) => {
+      const digitsEnd = findDigitsEndIndex(range, start2, MAX_LENGTH, digitRuns);
+      if (isLetter(range[digitsEnd]) || range[digitsEnd] === "-") {
+        let end = digitsEnd + 1;
+        const limit = end + MAX_SAFE_BUILD_LENGTH;
+        while (end < limit && isIdentifierCharacter(range[end])) {
+          end++;
+        }
+        return end;
+      }
+      return findVersionNumberEndIndex(range, start2, loose, digitRuns);
+    };
+    var findPrereleaseEndIndex = (range, start2, loose, digitRuns) => {
+      const hyphen = range[start2] === "-";
+      if (!loose && !hyphen) {
+        return start2;
+      }
+      const identifierStart = start2 + (hyphen ? 1 : 0);
+      let end = findPrereleaseIdentifierEndIndex(range, identifierStart, loose, digitRuns);
+      if (end === identifierStart) {
+        if (!loose || !hyphen) {
+          return start2;
+        }
+        end = findPrereleaseIdentifierEndIndex(range, start2, loose, digitRuns);
+      }
+      while (range[end] === ".") {
+        const next = findPrereleaseIdentifierEndIndex(range, end + 1, loose, digitRuns);
+        if (next === end + 1) {
+          break;
+        }
+        end = next;
+      }
+      return end;
+    };
+    var findBuildIdentifierEndIndex = (range, start2) => {
+      let end = start2;
+      while (end - start2 < MAX_SAFE_BUILD_LENGTH && isIdentifierCharacter(range[end])) {
+        end++;
+      }
+      return end;
+    };
+    var findBuildEndIndex = (range, start2) => {
+      if (range[start2] !== "+") {
+        return start2;
+      }
+      let end = findBuildIdentifierEndIndex(range, start2 + 1);
+      if (end === start2 + 1) {
+        return start2;
+      }
+      while (range[end] === ".") {
+        const next = findBuildIdentifierEndIndex(range, end + 1);
+        if (next === end + 1) {
+          break;
+        }
+        end = next;
+      }
+      return end;
+    };
+    var findLooseFullVersionEndIndex = (range, start2, digitRuns) => {
+      let end = start2;
+      for (let component = 0; component < 3; component++) {
+        const next = findVersionNumberEndIndex(range, end, true, digitRuns);
+        if (next === end) {
+          return start2;
+        }
+        end = next;
+        if (component < 2) {
+          if (range[end] !== ".") {
+            return start2;
+          }
+          end++;
+        }
+      }
+      const prereleaseEnd = findPrereleaseEndIndex(range, end, true, digitRuns);
+      return findBuildEndIndex(range, prereleaseEnd);
+    };
+    var findPartialVersionComponentEndIndex = (range, start2, digitRuns) => {
+      if (isDigit(range[start2])) {
+        return findVersionNumberEndIndex(range, start2, false, digitRuns);
+      }
+      return isVersionStart(range[start2]) ? start2 + 1 : start2;
+    };
+    var findPartialVersionEndIndex = (range, start2, digitRuns) => {
+      let end = findPartialVersionComponentEndIndex(range, start2, digitRuns);
+      for (let component = 0; component < 2; component++) {
+        if (range[end] !== ".") {
+          return end;
+        }
+        const next = findPartialVersionComponentEndIndex(range, end + 1, digitRuns);
+        if (next === end + 1) {
+          return end;
+        }
+        end = next;
+      }
+      const prereleaseEnd = findPrereleaseEndIndex(range, end, false, digitRuns);
+      return findBuildEndIndex(range, prereleaseEnd);
+    };
+    var findVersionEndIndex = (range, start2, digitRuns) => {
+      const fullVersionEnd = findLooseFullVersionEndIndex(range, start2, digitRuns);
+      return fullVersionEnd !== start2 ? fullVersionEnd : findPartialVersionEndIndex(range, start2, digitRuns);
+    };
+    var findRemovableWhitespaceIndex = (range, matchStart) => {
+      let position = matchStart;
+      if (isWhitespace(range[position])) {
+        position++;
+      }
+      if (range[position] === "<" || range[position] === ">") {
+        position++;
+      }
+      if (range[position] === "=") {
+        position++;
+      }
+      return isWhitespace(range[position]) ? position : -1;
+    };
+    var trimComparatorWhitespace = (range) => {
+      let result = "";
+      let copyFrom = 0;
+      let cursor = 0;
+      const digitRuns = { start: -1, end: -1, previousStart: -1, previousEnd: -1 };
+      while (cursor < range.length) {
+        const matchStart = cursor;
+        if (range[cursor] === "<" || range[cursor] === ">") {
+          cursor++;
+        } else if (!isVersionPrefix(range[cursor]) && !isVersionStart(range[cursor])) {
+          cursor++;
+          continue;
+        }
+        while (cursor < range.length && isVersionPrefix(range[cursor])) {
+          cursor++;
+        }
+        if (!isVersionStart(range[cursor])) {
+          continue;
+        }
+        const whitespacePosition = findRemovableWhitespaceIndex(range, matchStart);
+        if (whitespacePosition !== -1) {
+          result += range.slice(copyFrom, whitespacePosition);
+          copyFrom = whitespacePosition + 1;
+        }
+        cursor = findVersionEndIndex(range, cursor, digitRuns);
+      }
+      return result + range.slice(copyFrom);
+    };
+    module2.exports = trimComparatorWhitespace;
+  }
+});
+
 // ../../node_modules/fastify/node_modules/semver/classes/range.js
 var require_range = __commonJS({
   "../../node_modules/fastify/node_modules/semver/classes/range.js"(exports2, module2) {
@@ -11087,7 +11306,7 @@ var require_range = __commonJS({
         const hr = loose ? re[t.HYPHENRANGELOOSE] : re[t.HYPHENRANGE];
         range = range.replace(hr, hyphenReplace(this.options.includePrerelease));
         debug("hyphen replace", range);
-        range = range.replace(re[t.COMPARATORTRIM], comparatorTrimReplace);
+        range = trimComparatorWhitespace(range);
         debug("comparator trim", range);
         range = range.replace(re[t.TILDETRIM], tildeTrimReplace);
         debug("tilde trim", range);
@@ -11157,11 +11376,11 @@ var require_range = __commonJS({
     var Comparator = require_comparator();
     var debug = require_debug2();
     var SemVer = require_semver();
+    var trimComparatorWhitespace = require_trim_comparator_whitespace();
     var {
       safeRe: re,
       src,
       t,
-      comparatorTrimReplace,
       tildeTrimReplace,
       caretTrimReplace
     } = require_re();
@@ -17404,6 +17623,37 @@ var require_utils = __commonJS({
       }
       return output.join("");
     }
+    function removeDotSegmentsRelative(path7) {
+      if (path7 === "" || path7[0] === "/") {
+        return removeDotSegments(path7);
+      }
+      const segments = path7.split("/");
+      const last = segments.length - 1;
+      const output = [];
+      let trailingDirectory = false;
+      for (let i = 0; i <= last; i++) {
+        const segment = segments[i];
+        if (segment === "." || segment === "..") {
+          if (segment === "..") {
+            if (output.length !== 0 && output[output.length - 1] !== "..") {
+              output.pop();
+            } else {
+              output.push("..");
+            }
+          }
+          trailingDirectory = i === last;
+        } else {
+          output.push(segment);
+        }
+      }
+      if (trailingDirectory && output[output.length - 1] !== "..") {
+        output.push("");
+      }
+      if (output.length === 0 || output[0] === "" || output[0].includes(":")) {
+        output.unshift(".");
+      }
+      return output.join("/");
+    }
     var HOST_DELIMS = { "@": "%40", "/": "%2F", "?": "%3F", "#": "%23", ":": "%3A" };
     var HOST_DELIM_RE = /[@/?#:]/g;
     var HOST_DELIM_NO_COLON_RE = /[@/?#]/g;
@@ -17664,6 +17914,7 @@ var require_utils = __commonJS({
       encodeFragment,
       escapePreservingEscapes,
       removeDotSegments,
+      removeDotSegmentsRelative,
       isIPv4,
       isUUID,
       normalizeIPv6,
@@ -17887,16 +18138,18 @@ var require_schemes = __commonJS({
 var require_fast_uri = __commonJS({
   "../../node_modules/ajv/node_modules/fast-uri/index.js"(exports2, module2) {
     "use strict";
-    var { normalizeIPv6, removeDotSegments, recomposeAuthority, normalizePercentEncoding, normalizePathEncoding, serializePathEncoding, normalizeQueryFragmentEncoding, encodeQuery, encodeFragment, reescapeHostDelimiters, isIPv4, nonSimpleDomain } = require_utils();
+    var { normalizeIPv6, removeDotSegments, removeDotSegmentsRelative, recomposeAuthority, normalizePercentEncoding, normalizePathEncoding, serializePathEncoding, normalizeQueryFragmentEncoding, encodeQuery, encodeFragment, reescapeHostDelimiters, isIPv4, nonSimpleDomain } = require_utils();
     var { SCHEMES, getSchemeHandler } = require_schemes();
     var VALID_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*$/u;
     var MALFORMED_SCHEME_ERROR = "URI scheme is malformed.";
-    function decodeValidScheme(scheme) {
-      const decodedScheme = unescape(String(scheme));
-      if (!VALID_SCHEME.test(decodedScheme)) {
+    var MALFORMED_HOST_ERROR = "URI host is malformed.";
+    var FORBIDDEN_DOMAIN_HOST_CHARACTER = /[\0-\x20"#/:<>?@[\\\]^`{|}\x7F]/u;
+    function validateScheme(scheme) {
+      const stringScheme = String(scheme);
+      if (!VALID_SCHEME.test(stringScheme)) {
         throw new TypeError(MALFORMED_SCHEME_ERROR);
       }
-      return decodedScheme;
+      return stringScheme;
     }
     function normalize(uri, options) {
       if (typeof uri === "string") {
@@ -17933,6 +18186,9 @@ var require_fast_uri = __commonJS({
       const resolvedSchemeHandler = getSchemeHandler(options && options.scheme || resolved.scheme);
       const resolvedHost = resolved.host;
       const resolvedHostIsIP = resolvedHost !== void 0 && resolvedHost !== "" && (isIPv4(resolvedHost) || normalizeIPv6(resolvedHost).isIPV6);
+      if (hasForbiddenDomainHost(resolved, options || {}, resolvedSchemeHandler, resolvedHostIsIP)) {
+        throw new Error(MALFORMED_HOST_ERROR);
+      }
       canonicalizeHost(resolved, options || {}, resolvedSchemeHandler, resolvedHostIsIP);
       const encodedASCIIHost = resolvedHost && resolvedHost.indexOf("%") !== -1 && !/\P{ASCII}/u.test(resolvedHost);
       if (resolved.error && !encodedASCIIHost) {
@@ -17974,14 +18230,15 @@ var require_fast_uri = __commonJS({
             if (relative.path[0] === "/") {
               target.path = removeDotSegments(relative.path);
             } else {
-              if ((base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0) && !base.path) {
+              const baseHasAuthority = base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0;
+              if (baseHasAuthority && !base.path) {
                 target.path = "/" + relative.path;
               } else if (!base.path) {
                 target.path = relative.path;
               } else {
                 target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative.path;
               }
-              target.path = removeDotSegments(target.path);
+              target.path = base.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
             }
             target.query = relative.query;
           }
@@ -18019,12 +18276,13 @@ var require_fast_uri = __commonJS({
       const options = Object.assign({}, opts);
       const uriTokens = [];
       if (component.scheme) {
-        component.scheme = decodeValidScheme(component.scheme);
+        component.scheme = validateScheme(component.scheme);
       }
       const schemeHandler = getSchemeHandler(options.scheme || component.scheme);
       if (schemeHandler && schemeHandler.serialize) schemeHandler.serialize(component, options);
       const hasAuthority = component.userinfo !== void 0 || component.host !== void 0 || component.port !== void 0;
-      const pathNoScheme = !options.skipEscape && component.scheme === void 0 && !hasAuthority;
+      const schemelessReference = (component.scheme === void 0 || options.reference === "suffix") && !hasAuthority;
+      const pathNoScheme = !options.skipEscape && schemelessReference;
       if (component.path !== void 0) {
         if (!options.skipEscape) {
           component.path = serializePathEncoding(component.path, pathNoScheme);
@@ -18033,7 +18291,7 @@ var require_fast_uri = __commonJS({
         }
       }
       if (options.reference !== "suffix" && component.scheme) {
-        component.scheme = decodeValidScheme(component.scheme);
+        component.scheme = validateScheme(component.scheme);
         uriTokens.push(component.scheme, ":");
       }
       const authority = recomposeAuthority(component);
@@ -18049,9 +18307,9 @@ var require_fast_uri = __commonJS({
       if (component.path !== void 0) {
         let s = component.path;
         if (!options.absolutePath && (!schemeHandler || !schemeHandler.absolutePath)) {
-          s = removeDotSegments(s);
+          s = schemelessReference && s[0] !== "/" ? removeDotSegmentsRelative(s) : removeDotSegments(s);
         }
-        if (pathNoScheme) {
+        if (schemelessReference) {
           s = serializePathEncoding(s, true);
         }
         if (authority === void 0 && s[0] === "/" && s[1] === "/") {
@@ -18098,15 +18356,33 @@ var require_fast_uri = __commonJS({
       return hasMalformedPercentEncoding(matches[3]) || host !== void 0 && !isIPLiteral(host) && hasMalformedPercentEncoding(host) || hasMalformedPercentEncoding(matches[6]) || hasMalformedPercentEncoding(matches[7]) || hasMalformedPercentEncoding(matches[8]);
     }
     function canonicalizeHost(parsed, options, schemeHandler, isIP) {
+      if (hasForbiddenDomainHost(parsed, options, schemeHandler, isIP)) {
+        parsed.error = parsed.error || MALFORMED_HOST_ERROR;
+        return true;
+      }
       if (!options.unicodeSupport && (!schemeHandler || !schemeHandler.unicodeSupport) && parsed.host && !isIPLiteral(parsed.host) && (options.domainHost || schemeHandler && schemeHandler.domainHost) && isIP === false && nonSimpleDomain(parsed.host)) {
+        let url;
         try {
-          parsed.host = new URL("http://" + parsed.host).hostname;
+          url = new URL("http://" + parsed.host);
         } catch (e) {
           parsed.error = parsed.error || "Host's domain name can not be converted to ASCII: " + e;
           return true;
         }
+        if (!isHostOnlyURL(url)) {
+          parsed.error = parsed.error || MALFORMED_HOST_ERROR;
+          return true;
+        }
+        parsed.host = url.hostname;
       }
       return false;
+    }
+    function hasForbiddenDomainHost(parsed, options, schemeHandler, isIP) {
+      return Boolean(
+        parsed.host && isIP === false && !isIPLiteral(parsed.host) && (options.domainHost || schemeHandler && schemeHandler.domainHost) && FORBIDDEN_DOMAIN_HOST_CHARACTER.test(parsed.host)
+      );
+    }
+    function isHostOnlyURL(url) {
+      return url.username === "" && url.password === "" && url.port === "" && url.pathname === "/" && url.search === "" && url.hash === "" && url.hostname !== "";
     }
     function parseWithStatus(uri, opts) {
       const options = Object.assign({}, opts);
@@ -18162,9 +18438,8 @@ var require_fast_uri = __commonJS({
         parsed.query = matches[7];
         parsed.fragment = matches[8];
         if (parsed.scheme !== void 0) {
-          const decodedScheme = unescape(parsed.scheme);
-          if (VALID_SCHEME.test(decodedScheme)) {
-            parsed.scheme = decodedScheme.toLowerCase();
+          if (VALID_SCHEME.test(parsed.scheme)) {
+            parsed.scheme = parsed.scheme.toLowerCase();
           } else {
             parsed.error = parsed.error || MALFORMED_SCHEME_ERROR;
             malformedScheme = true;
@@ -18192,7 +18467,7 @@ var require_fast_uri = __commonJS({
             malformedIPLiteral = hasIPLiteralBracket && (!bracketedIPLiteral || ipv6result.error === true);
             parsed.host = isIP ? ipv6result.host : ipv6result.host.toLowerCase();
             if (malformedIPLiteral) {
-              parsed.error = parsed.error || "URI host is malformed.";
+              parsed.error = parsed.error || MALFORMED_HOST_ERROR;
               malformedAuthorityOrPort = true;
             }
           } else {
@@ -18220,7 +18495,7 @@ var require_fast_uri = __commonJS({
           if (!isIP) {
             host = normalizePercentEncoding(host.toLowerCase());
           }
-          parsed.host = reescapeHostDelimiters(host, isIP);
+          parsed.host = isIP || options.scheme !== "null" ? reescapeHostDelimiters(host, isIP) : host;
         }
         if (!schemeHandler || schemeHandler && !schemeHandler.skipNormalize) {
           if (parsed.path) {
@@ -21137,6 +21412,37 @@ var require_utils2 = __commonJS({
       }
       return output.join("");
     }
+    function removeDotSegmentsRelative(path7) {
+      if (path7 === "" || path7[0] === "/") {
+        return removeDotSegments(path7);
+      }
+      const segments = path7.split("/");
+      const last = segments.length - 1;
+      const output = [];
+      let trailingDirectory = false;
+      for (let i = 0; i <= last; i++) {
+        const segment = segments[i];
+        if (segment === "." || segment === "..") {
+          if (segment === "..") {
+            if (output.length !== 0 && output[output.length - 1] !== "..") {
+              output.pop();
+            } else {
+              output.push("..");
+            }
+          }
+          trailingDirectory = i === last;
+        } else {
+          output.push(segment);
+        }
+      }
+      if (trailingDirectory && output[output.length - 1] !== "..") {
+        output.push("");
+      }
+      if (output.length === 0 || output[0] === "" || output[0].includes(":")) {
+        output.unshift(".");
+      }
+      return output.join("/");
+    }
     var HOST_DELIMS = { "@": "%40", "/": "%2F", "?": "%3F", "#": "%23", ":": "%3A" };
     var HOST_DELIM_RE = /[@/?#:]/g;
     var HOST_DELIM_NO_COLON_RE = /[@/?#]/g;
@@ -21418,6 +21724,7 @@ var require_utils2 = __commonJS({
       encodeFragment,
       escapePreservingEscapes,
       removeDotSegments,
+      removeDotSegmentsRelative,
       isIPv4,
       normalizeIPv6,
       stringArrayToHexStripped,
@@ -21577,16 +21884,18 @@ var require_schemes2 = __commonJS({
 var require_fast_uri2 = __commonJS({
   "../../node_modules/fast-uri/index.js"(exports2, module2) {
     "use strict";
-    var { normalizeIPv6, removeDotSegments, recomposeAuthority, normalizePercentEncoding, normalizePathEncoding, serializePathEncoding, normalizeQueryFragmentEncoding, encodeQuery, encodeFragment, reescapeHostDelimiters, isIPv4, nonSimpleDomain } = require_utils2();
+    var { normalizeIPv6, removeDotSegments, removeDotSegmentsRelative, recomposeAuthority, normalizePercentEncoding, normalizePathEncoding, serializePathEncoding, normalizeQueryFragmentEncoding, encodeQuery, encodeFragment, reescapeHostDelimiters, isIPv4, nonSimpleDomain } = require_utils2();
     var SCHEMES = require_schemes2();
     var VALID_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*$/u;
     var MALFORMED_SCHEME_ERROR = "URI scheme is malformed.";
-    function decodeValidScheme(scheme) {
-      const decodedScheme = unescape(String(scheme));
-      if (!VALID_SCHEME.test(decodedScheme)) {
+    var MALFORMED_HOST_ERROR = "URI host is malformed.";
+    var FORBIDDEN_DOMAIN_HOST_CHARACTER = /[\0-\x20"#/:<>?@[\\\]^`{|}\x7F]/u;
+    function validateScheme(scheme) {
+      const stringScheme = String(scheme);
+      if (!VALID_SCHEME.test(stringScheme)) {
         throw new TypeError(MALFORMED_SCHEME_ERROR);
       }
-      return decodedScheme;
+      return stringScheme;
     }
     function normalize(uri, options) {
       if (typeof uri === "string") {
@@ -21621,6 +21930,9 @@ var require_fast_uri2 = __commonJS({
       const resolvedSchemeHandler = SCHEMES[(options && options.scheme || resolved.scheme || "").toLowerCase()];
       const resolvedHost = resolved.host;
       const resolvedHostIsIP = resolvedHost !== void 0 && resolvedHost !== "" && (isIPv4(resolvedHost) || normalizeIPv6(resolvedHost).isIPV6);
+      if (hasForbiddenDomainHost(resolved, options || {}, resolvedSchemeHandler, resolvedHostIsIP)) {
+        throw new Error(MALFORMED_HOST_ERROR);
+      }
       canonicalizeHost(resolved, options || {}, resolvedSchemeHandler, resolvedHostIsIP);
       const encodedASCIIHost = resolvedHost && resolvedHost.indexOf("%") !== -1 && !/\P{ASCII}/u.test(resolvedHost);
       if (resolved.error && !encodedASCIIHost) {
@@ -21661,14 +21973,15 @@ var require_fast_uri2 = __commonJS({
             if (relative.path.charAt(0) === "/") {
               target.path = removeDotSegments(relative.path);
             } else {
-              if ((base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0) && !base.path) {
+              const baseHasAuthority = base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0;
+              if (baseHasAuthority && !base.path) {
                 target.path = "/" + relative.path;
               } else if (!base.path) {
                 target.path = relative.path;
               } else {
                 target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative.path;
               }
-              target.path = removeDotSegments(target.path);
+              target.path = base.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
             }
             target.query = relative.query;
           }
@@ -21706,12 +22019,13 @@ var require_fast_uri2 = __commonJS({
       const options = Object.assign({}, opts);
       const uriTokens = [];
       if (components.scheme) {
-        components.scheme = decodeValidScheme(components.scheme);
+        components.scheme = validateScheme(components.scheme);
       }
       const schemeHandler = SCHEMES[(options.scheme || components.scheme || "").toLowerCase()];
       if (schemeHandler && schemeHandler.serialize) schemeHandler.serialize(components, options);
       const hasAuthority = components.userinfo !== void 0 || components.host !== void 0 || components.port !== void 0;
-      const pathNoScheme = !options.skipEscape && components.scheme === void 0 && !hasAuthority;
+      const schemelessReference = (components.scheme === void 0 || options.reference === "suffix") && !hasAuthority;
+      const pathNoScheme = !options.skipEscape && schemelessReference;
       if (components.path !== void 0) {
         if (!options.skipEscape) {
           components.path = serializePathEncoding(components.path, pathNoScheme);
@@ -21720,7 +22034,7 @@ var require_fast_uri2 = __commonJS({
         }
       }
       if (options.reference !== "suffix" && components.scheme) {
-        components.scheme = decodeValidScheme(components.scheme);
+        components.scheme = validateScheme(components.scheme);
         uriTokens.push(components.scheme);
         uriTokens.push(":");
       }
@@ -21737,9 +22051,9 @@ var require_fast_uri2 = __commonJS({
       if (components.path !== void 0) {
         let s = components.path;
         if (!options.absolutePath && (!schemeHandler || !schemeHandler.absolutePath)) {
-          s = removeDotSegments(s);
+          s = schemelessReference && s[0] !== "/" ? removeDotSegmentsRelative(s) : removeDotSegments(s);
         }
-        if (pathNoScheme) {
+        if (schemelessReference) {
           s = serializePathEncoding(s, true);
         }
         if (authority === void 0) {
@@ -21770,15 +22084,33 @@ var require_fast_uri2 = __commonJS({
       return void 0;
     }
     function canonicalizeHost(parsed, options, schemeHandler, isIP) {
+      if (hasForbiddenDomainHost(parsed, options, schemeHandler, isIP)) {
+        parsed.error = parsed.error || MALFORMED_HOST_ERROR;
+        return true;
+      }
       if (!options.unicodeSupport && (!schemeHandler || !schemeHandler.unicodeSupport) && parsed.host && !isIPLiteral(parsed.host) && (options.domainHost || schemeHandler && schemeHandler.domainHost) && isIP === false && nonSimpleDomain(parsed.host)) {
+        let url;
         try {
-          parsed.host = new URL("http://" + parsed.host).hostname;
+          url = new URL("http://" + parsed.host);
         } catch (e) {
           parsed.error = parsed.error || "Host's domain name can not be converted to ASCII: " + e;
           return true;
         }
+        if (!isHostOnlyURL(url)) {
+          parsed.error = parsed.error || MALFORMED_HOST_ERROR;
+          return true;
+        }
+        parsed.host = url.hostname;
       }
       return false;
+    }
+    function hasForbiddenDomainHost(parsed, options, schemeHandler, isIP) {
+      return Boolean(
+        parsed.host && isIP === false && !isIPLiteral(parsed.host) && (options.domainHost || schemeHandler && schemeHandler.domainHost) && FORBIDDEN_DOMAIN_HOST_CHARACTER.test(parsed.host)
+      );
+    }
+    function isHostOnlyURL(url) {
+      return url.username === "" && url.password === "" && url.port === "" && url.pathname === "/" && url.search === "" && url.hash === "" && url.hostname !== "";
     }
     function hasMalformedPercentEncoding(component) {
       if (component === void 0) return false;
@@ -21798,6 +22130,15 @@ var require_fast_uri2 = __commonJS({
       const host = matches[4];
       return hasMalformedPercentEncoding(matches[3]) || host !== void 0 && !isIPLiteral(host) && hasMalformedPercentEncoding(host) || hasMalformedPercentEncoding(matches[6]) || hasMalformedPercentEncoding(matches[7]) || hasMalformedPercentEncoding(matches[8]);
     }
+    function hasSuffixAuthority(uri) {
+      const authorityEnd = uri.search(/[/?#]/);
+      const authority = authorityEnd === -1 ? uri : uri.slice(0, authorityEnd);
+      const at = authority.lastIndexOf("@");
+      const hostPort = authority.slice(at + 1);
+      if (hostPort[0] === "[") return true;
+      const colon = hostPort.lastIndexOf(":");
+      return colon === -1 || /^\d*$/u.test(hostPort.slice(colon + 1));
+    }
     function parseWithStatus(uri, opts) {
       const options = Object.assign({}, opts);
       const parsed = {
@@ -21816,7 +22157,13 @@ var require_fast_uri2 = __commonJS({
       let malformedIPLiteral = false;
       let malformedScheme = false;
       let isIP = false;
-      if (options.reference === "suffix") uri = (options.scheme ? options.scheme + ":" : "") + "//" + uri;
+      if (options.reference === "suffix") {
+        if (options.scheme) {
+          uri = options.scheme + (hasSuffixAuthority(uri) ? "://" : ":") + uri;
+        } else {
+          uri = "//" + uri;
+        }
+      }
       const authorityMatch = uri.match(AUTHORITY_PREFIX);
       if (authorityMatch !== null && authorityMatch[1].indexOf("\\") !== -1) {
         parsed.error = "URI authority must not contain a literal backslash.";
@@ -21846,9 +22193,8 @@ var require_fast_uri2 = __commonJS({
         parsed.query = matches[7];
         parsed.fragment = matches[8];
         if (parsed.scheme !== void 0) {
-          const decodedScheme = unescape(parsed.scheme);
-          if (VALID_SCHEME.test(decodedScheme)) {
-            parsed.scheme = decodedScheme.toLowerCase();
+          if (VALID_SCHEME.test(parsed.scheme)) {
+            parsed.scheme = parsed.scheme.toLowerCase();
           } else {
             parsed.error = parsed.error || MALFORMED_SCHEME_ERROR;
             malformedScheme = true;
@@ -21876,7 +22222,7 @@ var require_fast_uri2 = __commonJS({
             malformedIPLiteral = hasIPLiteralBracket && (!bracketedIPLiteral || ipv6result.error === true);
             parsed.host = isIP ? ipv6result.host : ipv6result.host.toLowerCase();
             if (malformedIPLiteral) {
-              parsed.error = parsed.error || "URI host is malformed.";
+              parsed.error = parsed.error || MALFORMED_HOST_ERROR;
               malformedAuthorityOrPort = true;
             }
           } else {
@@ -21904,7 +22250,7 @@ var require_fast_uri2 = __commonJS({
           if (!isIP) {
             host = normalizePercentEncoding(host.toLowerCase());
           }
-          parsed.host = reescapeHostDelimiters(host, isIP);
+          parsed.host = isIP || options.scheme !== "null" ? reescapeHostDelimiters(host, isIP) : host;
         }
         if (!schemeHandler || schemeHandler && !schemeHandler.skipNormalize) {
           if (parsed.path !== void 0 && parsed.path.length) {
@@ -35338,10 +35684,10 @@ var require_unescape = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.unescape = void 0;
-    var unescape2 = (s, { windowsPathsNoEscape = false } = {}) => {
+    var unescape = (s, { windowsPathsNoEscape = false } = {}) => {
       return windowsPathsNoEscape ? s.replace(/\[([^\/\\])\]/g, "$1") : s.replace(/((?!\\).|^)\[([^\/\\])\]/g, "$1$2").replace(/\\([^\/])/g, "$1");
     };
-    exports2.unescape = unescape2;
+    exports2.unescape = unescape;
   }
 });
 
@@ -45197,9 +45543,10 @@ var require_bson = __commonJS({
       }
     };
     var FLOAT = new Float64Array(1);
-    var FLOAT_BYTES = new Uint8Array(FLOAT.buffer, 0, 8);
-    FLOAT[0] = -1;
-    var isBigEndian = FLOAT_BYTES[7] === 0;
+    var INT64 = new BigInt64Array(FLOAT.buffer, 0, 1);
+    var BYTES = new Uint8Array(FLOAT.buffer, 0, 8);
+    INT64[0] = 0x0102030405060708n;
+    var isBigEndian = BYTES[7] === 8;
     var NumberUtils = {
       isBigEndian,
       getNonnegativeInt32LE(source, offset) {
@@ -45217,30 +45564,56 @@ var require_bson = __commonJS({
       getUint32BE(source, offset) {
         return source[offset + 3] + source[offset + 2] * 256 + source[offset + 1] * 65536 + source[offset] * 16777216;
       },
-      getBigInt64LE(source, offset) {
-        const hi = BigInt(source[offset + 4] + source[offset + 5] * 256 + source[offset + 6] * 65536 + (source[offset + 7] << 24));
-        const lo = BigInt(source[offset] + source[offset + 1] * 256 + source[offset + 2] * 65536 + source[offset + 3] * 16777216);
-        return (hi << 32n) + lo;
+      getBigInt64LE: isBigEndian ? (source, offset) => {
+        const first = source[offset];
+        const final = source[offset + 7];
+        if (first === void 0 || final === void 0) {
+          throw new BSONError("Attempt to access memory outside buffer bounds");
+        }
+        BYTES[7] = first;
+        BYTES[6] = source[offset + 1];
+        BYTES[5] = source[offset + 2];
+        BYTES[4] = source[offset + 3];
+        BYTES[3] = source[offset + 4];
+        BYTES[2] = source[offset + 5];
+        BYTES[1] = source[offset + 6];
+        BYTES[0] = final;
+        return INT64[0];
+      } : (source, offset) => {
+        const first = source[offset];
+        const final = source[offset + 7];
+        if (first === void 0 || final === void 0) {
+          throw new BSONError("Attempt to access memory outside buffer bounds");
+        }
+        BYTES[0] = first;
+        BYTES[1] = source[offset + 1];
+        BYTES[2] = source[offset + 2];
+        BYTES[3] = source[offset + 3];
+        BYTES[4] = source[offset + 4];
+        BYTES[5] = source[offset + 5];
+        BYTES[6] = source[offset + 6];
+        BYTES[7] = final;
+        return INT64[0];
       },
       getFloat64LE: isBigEndian ? (source, offset) => {
-        FLOAT_BYTES[7] = source[offset];
-        FLOAT_BYTES[6] = source[offset + 1];
-        FLOAT_BYTES[5] = source[offset + 2];
-        FLOAT_BYTES[4] = source[offset + 3];
-        FLOAT_BYTES[3] = source[offset + 4];
-        FLOAT_BYTES[2] = source[offset + 5];
-        FLOAT_BYTES[1] = source[offset + 6];
-        FLOAT_BYTES[0] = source[offset + 7];
+        BYTES[7] = source[offset];
+        BYTES[6] = source[offset + 1];
+        BYTES[5] = source[offset + 2];
+        BYTES[4] = source[offset + 3];
+        BYTES[3] = source[offset + 4];
+        BYTES[2] = source[offset + 5];
+        BYTES[1] = source[offset + 6];
+        BYTES[0] = source[offset + 7];
         return FLOAT[0];
       } : (source, offset) => {
-        FLOAT_BYTES[0] = source[offset];
-        FLOAT_BYTES[1] = source[offset + 1];
-        FLOAT_BYTES[2] = source[offset + 2];
-        FLOAT_BYTES[3] = source[offset + 3];
-        FLOAT_BYTES[4] = source[offset + 4];
-        FLOAT_BYTES[5] = source[offset + 5];
-        FLOAT_BYTES[6] = source[offset + 6];
-        FLOAT_BYTES[7] = source[offset + 7];
+        BYTES[0] = source[offset];
+        BYTES[1] = source[offset + 1];
+        BYTES[2] = source[offset + 2];
+        BYTES[3] = source[offset + 3];
+        BYTES[4] = source[offset + 4];
+        BYTES[5] = source[offset + 5];
+        BYTES[6] = source[offset + 6];
+        BYTES[7] = source[offset + 7];
         return FLOAT[0];
       },
       setInt32BE(destination, offset, value) {
@@ -45263,47 +45636,50 @@ var require_bson = __commonJS({
         destination[offset + 3] = value;
         return 4;
       },
-      setBigInt64LE(destination, offset, value) {
-        const mask32bits = 0xffffffffn;
-        let lo = Number(value & mask32bits);
-        destination[offset] = lo;
-        lo >>= 8;
-        destination[offset + 1] = lo;
-        lo >>= 8;
-        destination[offset + 2] = lo;
-        lo >>= 8;
-        destination[offset + 3] = lo;
-        let hi = Number(value >> 32n & mask32bits);
-        destination[offset + 4] = hi;
-        hi >>= 8;
-        destination[offset + 5] = hi;
-        hi >>= 8;
-        destination[offset + 6] = hi;
-        hi >>= 8;
-        destination[offset + 7] = hi;
+      setBigInt64LE: isBigEndian ? (destination, offset, value) => {
+        INT64[0] = value;
+        destination[offset] = BYTES[7];
+        destination[offset + 1] = BYTES[6];
+        destination[offset + 2] = BYTES[5];
+        destination[offset + 3] = BYTES[4];
+        destination[offset + 4] = BYTES[3];
+        destination[offset + 5] = BYTES[2];
+        destination[offset + 6] = BYTES[1];
+        destination[offset + 7] = BYTES[0];
+        return 8;
+      } : (destination, offset, value) => {
+        INT64[0] = value;
+        destination[offset] = BYTES[0];
+        destination[offset + 1] = BYTES[1];
+        destination[offset + 2] = BYTES[2];
+        destination[offset + 3] = BYTES[3];
+        destination[offset + 4] = BYTES[4];
+        destination[offset + 5] = BYTES[5];
+        destination[offset + 6] = BYTES[6];
+        destination[offset + 7] = BYTES[7];
         return 8;
       },
       setFloat64LE: isBigEndian ? (destination, offset, value) => {
         FLOAT[0] = value;
-        destination[offset] = FLOAT_BYTES[7];
-        destination[offset + 1] = FLOAT_BYTES[6];
-        destination[offset + 2] = FLOAT_BYTES[5];
-        destination[offset + 3] = FLOAT_BYTES[4];
-        destination[offset + 4] = FLOAT_BYTES[3];
-        destination[offset + 5] = FLOAT_BYTES[2];
-        destination[offset + 6] = FLOAT_BYTES[1];
-        destination[offset + 7] = FLOAT_BYTES[0];
+        destination[offset] = BYTES[7];
+        destination[offset + 1] = BYTES[6];
+        destination[offset + 2] = BYTES[5];
+        destination[offset + 3] = BYTES[4];
+        destination[offset + 4] = BYTES[3];
+        destination[offset + 5] = BYTES[2];
+        destination[offset + 6] = BYTES[1];
+        destination[offset + 7] = BYTES[0];
         return 8;
       } : (destination, offset, value) => {
         FLOAT[0] = value;
-        destination[offset] = FLOAT_BYTES[0];
-        destination[offset + 1] = FLOAT_BYTES[1];
-        destination[offset + 2] = FLOAT_BYTES[2];
-        destination[offset + 3] = FLOAT_BYTES[3];
-        destination[offset + 4] = FLOAT_BYTES[4];
-        destination[offset + 5] = FLOAT_BYTES[5];
-        destination[offset + 6] = FLOAT_BYTES[6];
-        destination[offset + 7] = FLOAT_BYTES[7];
+        destination[offset] = BYTES[0];
+        destination[offset + 1] = BYTES[1];
+        destination[offset + 2] = BYTES[2];
+        destination[offset + 3] = BYTES[3];
+        destination[offset + 4] = BYTES[4];
+        destination[offset + 5] = BYTES[5];
+        destination[offset + 6] = BYTES[6];
+        destination[offset + 7] = BYTES[7];
         return 8;
       }
     };
@@ -47201,8 +47577,18 @@ var require_bson = __commonJS({
       };
       static {
         this.resetState();
-        const { startupSnapshot } = globalThis?.process?.getBuiltinModule?.("v8") ?? {};
-        if (startupSnapshot?.isBuildingSnapshot?.()) {
+        let v8Module;
+        let isBuildingSnapshot = false;
+        try {
+          v8Module = globalThis?.process?.getBuiltinModule?.("v8") ?? {};
+        } catch {
+        }
+        const startupSnapshot = v8Module?.startupSnapshot;
+        try {
+          isBuildingSnapshot = startupSnapshot?.isBuildingSnapshot?.();
+        } catch {
+        }
+        if (isBuildingSnapshot) {
           startupSnapshot?.addDeserializeCallback?.(this.resetState);
         }
       }
@@ -47495,7 +47881,7 @@ var require_bson = __commonJS({
           return 1 + ByteUtils.utf8ByteLength(name) + 1 + 4 + ByteUtils.utf8ByteLength(value) + 1;
         case "number":
           if (Math.floor(value) === value && value >= JS_INT_MIN && value <= JS_INT_MAX) {
-            if (value >= BSON_INT32_MIN && value <= BSON_INT32_MAX) {
+            if (!Object.is(value, -0) && value >= BSON_INT32_MIN && value <= BSON_INT32_MAX) {
               return ByteUtils.utf8ByteLength(name) + 1 + (4 + 1);
             } else {
               return ByteUtils.utf8ByteLength(name) + 1 + (8 + 1);
@@ -47527,7 +47913,7 @@ var require_bson = __commonJS({
           } else if (value._bsontype === "Int32") {
             return ByteUtils.utf8ByteLength(name) + 1 + (4 + 1);
           } else if (value._bsontype === "Code") {
-            if (value.scope != null && Object.keys(value.scope).length > 0) {
+            if (value.scope != null && typeof value.scope === "object") {
               if (path7.has(value.scope)) {
                 throw new BSONError("Cannot convert circular structure to BSON");
               }
@@ -48980,9 +49366,9 @@ var require_bson = __commonJS({
     }
     function findNull(bytes, offset) {
       let nullTerminatorOffset = offset;
-      for (; bytes[nullTerminatorOffset] !== 0; nullTerminatorOffset++)
+      for (; bytes[nullTerminatorOffset]; nullTerminatorOffset++)
         ;
-      if (nullTerminatorOffset === bytes.length - 1) {
+      if (nullTerminatorOffset >= bytes.length - 1) {
         throw new BSONOffsetError("Null terminator not found", offset);
       }
       return nullTerminatorOffset;
@@ -49041,7 +49427,7 @@ var require_bson = __commonJS({
         } else {
           throw new BSONOffsetError(`Invalid 0x${type.toString(16).padStart(2, "0")} type byte`, offset);
         }
-        if (length > documentSize) {
+        if (offset + length > startOffset + documentSize - 1) {
           throw new BSONOffsetError("value reports length larger than document", offset);
         }
         elements.push([type, nameOffset, nameLength, offset, length]);
@@ -49356,6 +49742,7 @@ var require_error3 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.MongoWriteConcernError = exports2.MongoServerSelectionError = exports2.MongoSystemError = exports2.MongoMissingDependencyError = exports2.MongoMissingCredentialsError = exports2.MongoCompatibilityError = exports2.MongoInvalidArgumentError = exports2.MongoParseError = exports2.MongoNetworkTimeoutError = exports2.MongoNetworkError = exports2.MongoClientClosedError = exports2.MongoTopologyClosedError = exports2.MongoCursorExhaustedError = exports2.MongoServerClosedError = exports2.MongoCursorInUseError = exports2.MongoOperationTimeoutError = exports2.MongoUnexpectedServerResponseError = exports2.MongoGridFSChunkError = exports2.MongoGridFSStreamError = exports2.MongoTailableCursorError = exports2.MongoChangeStreamError = exports2.MongoClientBulkWriteExecutionError = exports2.MongoClientBulkWriteCursorError = exports2.MongoClientBulkWriteError = exports2.MongoGCPError = exports2.MongoAzureError = exports2.MongoOIDCError = exports2.MongoAWSError = exports2.MongoKerberosError = exports2.MongoExpiredSessionError = exports2.MongoTransactionError = exports2.MongoNotConnectedError = exports2.MongoDecompressionError = exports2.MongoBatchReExecutionError = exports2.MongoStalePrimaryError = exports2.MongoRuntimeError = exports2.MongoAPIError = exports2.MongoDriverError = exports2.MongoServerError = exports2.MongoError = exports2.MongoErrorLabel = exports2.GET_MORE_RESUMABLE_CODES = exports2.MONGODB_ERROR_CODES = exports2.NODE_IS_RECOVERING_ERROR_MESSAGE = exports2.LEGACY_NOT_PRIMARY_OR_SECONDARY_ERROR_MESSAGE = exports2.LEGACY_NOT_WRITABLE_PRIMARY_ERROR_MESSAGE = void 0;
+    exports2.isNamespaceNotFoundError = isNamespaceNotFoundError;
     exports2.needsRetryableWriteLabel = needsRetryableWriteLabel;
     exports2.isRetryableWriteError = isRetryableWriteError;
     exports2.isRetryableReadError = isRetryableReadError;
@@ -49397,6 +49784,9 @@ var require_error3 = __commonJS({
       Reauthenticate: 391,
       ReadConcernMajorityNotAvailableYet: 134
     });
+    function isNamespaceNotFoundError(error) {
+      return Number(error?.code) === exports2.MONGODB_ERROR_CODES.NamespaceNotFound;
+    }
     exports2.GET_MORE_RESUMABLE_CODES = /* @__PURE__ */ new Set([
       exports2.MONGODB_ERROR_CODES.HostUnreachable,
       exports2.MONGODB_ERROR_CODES.HostNotFound,
@@ -51610,7 +52000,7 @@ var require_utils3 = __commonJS({
   "../../node_modules/mongodb/lib/utils.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.kDispose = exports2.randomBytes = exports2.COSMOS_DB_MSG = exports2.DOCUMENT_DB_MSG = exports2.COSMOS_DB_CHECK = exports2.DOCUMENT_DB_CHECK = exports2.MONGODB_WARNING_CODE = exports2.DEFAULT_PK_FACTORY = exports2.HostAddress = exports2.BufferPool = exports2.List = exports2.MongoDBCollectionNamespace = exports2.MongoDBNamespace = void 0;
+    exports2.kDispose = exports2.randomBytes = exports2.COSMOS_DB_MSG = exports2.DOCUMENT_DB_MSG = exports2.COSMOS_DB_CHECK = exports2.DOCUMENT_DB_CHECK = exports2.DriverStringUtils = exports2.MONGODB_WARNING_CODE = exports2.DEFAULT_PK_FACTORY = exports2.HostAddress = exports2.BufferPool = exports2.List = exports2.MongoDBCollectionNamespace = exports2.MongoDBNamespace = void 0;
     exports2.isUint8Array = isUint8Array;
     exports2.hostMatchesWildcards = hostMatchesWildcards;
     exports2.normalizeHintField = normalizeHintField;
@@ -51648,6 +52038,9 @@ var require_utils3 = __commonJS({
     exports2.parseInteger = parseInteger;
     exports2.parseUnsignedInteger = parseUnsignedInteger;
     exports2.checkParentDomainMatch = checkParentDomainMatch;
+    exports2.dnsNameToASCII = dnsNameToASCII;
+    exports2.normalizeDnsName = normalizeDnsName;
+    exports2.verifySrvHost = verifySrvHost;
     exports2.get = get;
     exports2.isHostMatch = isHostMatch;
     exports2.promiseWithResolvers = promiseWithResolvers;
@@ -51663,7 +52056,9 @@ var require_utils3 = __commonJS({
     var fs_1 = require("fs");
     var http = require("http");
     var process2 = require("process");
+    var string_decoder_1 = require("string_decoder");
     var timers_1 = require("timers");
+    var url_1 = require("url");
     var bson_1 = require_bson2();
     var constants_1 = require_constants3();
     var constants_2 = require_constants4();
@@ -51902,40 +52297,32 @@ var require_utils3 = __commonJS({
       return keys.length > 0 && keys[0][0] === "$";
     }
     function resolveTimeoutOptions(client2, options) {
-      const { socketTimeoutMS, serverSelectionTimeoutMS, waitQueueTimeoutMS, timeoutMS } = client2.s.options;
-      return { socketTimeoutMS, serverSelectionTimeoutMS, waitQueueTimeoutMS, timeoutMS, ...options };
+      const { socketTimeoutMS, serverSelectionTimeoutMS, waitQueueTimeoutMS } = client2.s.options;
+      return {
+        socketTimeoutMS,
+        serverSelectionTimeoutMS,
+        waitQueueTimeoutMS,
+        ...options,
+        timeoutMS: void 0
+      };
     }
     function resolveOptions(parent, options) {
       const result = Object.assign({}, options, (0, bson_1.resolveBSONOptions)(options, parent));
-      const timeoutMS = options?.timeoutMS ?? parent?.timeoutMS;
       const session = options?.session;
       if (!session?.inTransaction()) {
         const readConcern = read_concern_1.ReadConcern.fromOptions(options) ?? parent?.readConcern;
         if (readConcern) {
           result.readConcern = readConcern;
         }
-        let writeConcern = write_concern_1.WriteConcern.fromOptions(options) ?? parent?.writeConcern;
+        const writeConcern = write_concern_1.WriteConcern.fromOptions(options) ?? parent?.writeConcern;
         if (writeConcern) {
-          if (timeoutMS != null) {
-            writeConcern = write_concern_1.WriteConcern.fromOptions({
-              writeConcern: {
-                ...writeConcern,
-                wtimeout: void 0,
-                wtimeoutMS: void 0
-              }
-            });
-          }
           result.writeConcern = writeConcern;
         }
       }
-      result.timeoutMS = timeoutMS;
+      result.timeoutMS = void 0;
       const readPreference = read_preference_1.ReadPreference.fromOptions(options) ?? parent?.readPreference;
       if (readPreference) {
         result.readPreference = readPreference;
-      }
-      const isConvenientTransaction = session?.explicit && session?.timeoutContext != null;
-      if (isConvenientTransaction && options?.timeoutMS != null) {
-        throw new error_1.MongoInvalidArgumentError("An operation cannot be given a timeoutMS setting when inside a withTransaction call that has a timeoutMS setting");
       }
       return result;
     }
@@ -52160,7 +52547,8 @@ var require_utils3 = __commonJS({
         try {
           url = new URL(urlString);
         } catch (urlError) {
-          const runtimeError = new error_1.MongoRuntimeError(`Unable to parse ${escapedHost} with URL`);
+          delete urlError.input;
+          const runtimeError = new error_1.MongoRuntimeError("Unable to parse host with URL");
           runtimeError.cause = urlError;
           throw runtimeError;
         }
@@ -52308,9 +52696,25 @@ var require_utils3 = __commonJS({
       const parsedInt = parseInteger(value);
       return parsedInt != null && parsedInt >= 0 ? parsedInt : null;
     }
-    function checkParentDomainMatch(address, srvHost) {
-      const normalizedAddress = address.endsWith(".") ? address.slice(0, address.length - 1) : address;
-      const normalizedSrvHost = srvHost.endsWith(".") ? srvHost.slice(0, srvHost.length - 1) : srvHost;
+    exports2.DriverStringUtils = {
+      /**
+       * Truncates a string to a specified byte length. Multi-byte characters which are split by the byte truncation
+       * are considered, ensuring incomplete multi-byte characters are omitted from the result entirely.
+       * @throws MongoRuntimeError on a malformed limit
+       */
+      truncateStringBytes(str, limit) {
+        if (!Number.isInteger(limit) || limit < 0) {
+          throw new error_1.MongoRuntimeError("provided limit must be a non-negative integer");
+        }
+        const buf = new TextEncoder().encode(str);
+        if (buf.length <= limit)
+          return str;
+        const decoder = new string_decoder_1.StringDecoder("utf8");
+        return decoder.write(buf.subarray(0, limit));
+      }
+    };
+    function checkParentDomainMatch(normalizedAddress, srvHost) {
+      const normalizedSrvHost = normalizeDnsName(srvHost);
       const allCharacterBeforeFirstDot = /^.*?\./;
       const srvIsLessThanThreeParts = normalizedSrvHost.split(".").length < 3;
       const addressDomain = `.${normalizedAddress.replace(allCharacterBeforeFirstDot, "")}`;
@@ -52324,6 +52728,38 @@ var require_utils3 = __commonJS({
       if (!addressDomain.endsWith(srvHostDomain)) {
         throw new error_1.MongoAPIError("Server record does not share hostname with parent URI");
       }
+    }
+    var FORBIDDEN_DOMAIN_CODE_POINTS = /[\u0000-\u0020\u007F#%/:<>?@[\\\]^|]/;
+    function dnsNameToASCII(name) {
+      if (FORBIDDEN_DOMAIN_CODE_POINTS.test(name)) {
+        return null;
+      }
+      const ascii = /^\p{ASCII}*$/u.test(name) ? name.toLowerCase() : (0, url_1.domainToASCII)(name);
+      return ascii === "" ? null : ascii;
+    }
+    function normalizeDnsName(name) {
+      const withoutTrailingDot = name.endsWith(".") ? name.slice(0, -1) : name;
+      const normalized = dnsNameToASCII(withoutTrailingDot);
+      if (normalized == null) {
+        throw new error_1.MongoAPIError("Invalid DNS host name");
+      }
+      return normalized;
+    }
+    function verifySrvHost(host, srvHost, options) {
+      const { srvAllowedHostsSuffix, srvHostValidator } = options;
+      if (srvHostValidator != null) {
+        if (!srvHostValidator(host)) {
+          throw new error_1.MongoAPIError("Server record was rejected by srvHostValidator");
+        }
+        return;
+      }
+      if (srvAllowedHostsSuffix != null) {
+        if (!host.endsWith(srvAllowedHostsSuffix)) {
+          throw new error_1.MongoAPIError("Server record does not end with srvAllowedHostsSuffix");
+        }
+        return;
+      }
+      checkParentDomainMatch(host, srvHost);
     }
     function get(url, options = {}) {
       return new Promise((resolve, reject) => {
@@ -52557,16 +52993,11 @@ var require_timeout = __commonJS({
     function isLegacyTimeoutContextOptions(v) {
       return v != null && typeof v === "object" && "serverSelectionTimeoutMS" in v && typeof v.serverSelectionTimeoutMS === "number" && "waitQueueTimeoutMS" in v && typeof v.waitQueueTimeoutMS === "number";
     }
-    function isCSOTTimeoutContextOptions(v) {
-      return v != null && typeof v === "object" && "serverSelectionTimeoutMS" in v && typeof v.serverSelectionTimeoutMS === "number" && "timeoutMS" in v && typeof v.timeoutMS === "number";
-    }
     var TimeoutContext = class {
       static create(options) {
         if (options.session?.timeoutContext != null)
           return options.session?.timeoutContext;
-        if (isCSOTTimeoutContextOptions(options))
-          return new CSOTTimeoutContext(options);
-        else if (isLegacyTimeoutContextOptions(options))
+        if (isLegacyTimeoutContextOptions(options))
           return new LegacyTimeoutContext(options);
         else
           throw new error_1.MongoRuntimeError("Unrecognized options");
@@ -52739,9 +53170,7 @@ var require_explain = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.Explain = exports2.ExplainVerbosity = void 0;
-    exports2.validateExplainTimeoutOptions = validateExplainTimeoutOptions;
     exports2.decorateWithExplain = decorateWithExplain;
-    var error_1 = require_error3();
     exports2.ExplainVerbosity = Object.freeze({
       queryPlanner: "queryPlanner",
       queryPlannerExtended: "queryPlannerExtended",
@@ -52768,12 +53197,6 @@ var require_explain = __commonJS({
       }
     };
     exports2.Explain = Explain;
-    function validateExplainTimeoutOptions(options, explain) {
-      const { maxTimeMS, timeoutMS } = options;
-      if (timeoutMS != null && (maxTimeMS != null || explain?.maxTimeMS != null)) {
-        throw new error_1.MongoAPIError("Cannot use maxTimeMS with timeoutMS for explain commands.");
-      }
-    }
     function decorateWithExplain(command, explain) {
       const { verbosity, maxTimeMS } = explain;
       const baseCommand = { explain: command, verbosity };
@@ -52910,8 +53333,6 @@ var require_command = __commonJS({
         this.writeConcern = write_concern_1.WriteConcern.fromOptions(options);
         if (this.hasAspect(operation_1.Aspect.EXPLAINABLE)) {
           this.explain = explain_1.Explain.fromOptions(options);
-          if (this.explain)
-            (0, explain_1.validateExplainTimeoutOptions)(this.options, this.explain);
         } else if (options?.explain != null) {
           throw new error_1.MongoInvalidArgumentError(`Option "explain" is not supported on this command`);
         }
@@ -58116,6 +58537,7 @@ var require_deps = __commonJS({
   "../../node_modules/mongodb/lib/deps.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.ZSTD_LIBRARY_NAMES = void 0;
     exports2.getKerberos = getKerberos;
     exports2.getZstdLibrary = getZstdLibrary;
     exports2.getAwsCredentialProvider = getAwsCredentialProvider;
@@ -58123,6 +58545,7 @@ var require_deps = __commonJS({
     exports2.getSnappy = getSnappy;
     exports2.getSocks = getSocks;
     exports2.getMongoDBClientEncryption = getMongoDBClientEncryption;
+    var zlib = require("zlib");
     var error_1 = require_error3();
     function makeErrorModule(error) {
       const props = error ? { kModuleError: error } : {};
@@ -58147,14 +58570,60 @@ var require_deps = __commonJS({
       }
       return kerberos;
     }
-    function getZstdLibrary() {
-      let ZStandard;
-      try {
-        ZStandard = require("@mongodb-js/zstd");
-      } catch (error) {
-        ZStandard = makeErrorModule(new error_1.MongoMissingDependencyError("Optional module `@mongodb-js/zstd` not found. Please install it to enable zstd compression", { cause: error, dependencyName: "zstd" }));
+    function getBuiltInZstdLibrary() {
+      if (typeof zlib.zstdCompress !== "function" || typeof zlib.zstdDecompress !== "function") {
+        return null;
       }
-      return ZStandard;
+      return {
+        compress(buf, level) {
+          const options = level == null ? {} : { params: { [zlib.constants.ZSTD_c_compressionLevel]: level } };
+          return new Promise((resolve, reject) => {
+            zlib.zstdCompress(buf, options, (error, result) => {
+              if (error)
+                return reject(error);
+              resolve(result);
+            });
+          });
+        },
+        decompress(buf) {
+          return new Promise((resolve, reject) => {
+            zlib.zstdDecompress(buf, (error, result) => {
+              if (error)
+                return reject(error);
+              resolve(result);
+            });
+          });
+        }
+      };
+    }
+    exports2.ZSTD_LIBRARY_NAMES = Object.freeze(["addon", "builtin"]);
+    function makeMissingZstdError(library, cause) {
+      let message;
+      if (library == null) {
+        message = "Built-in zstd is unavailable (requires Node.js 22.15.0 or later) and optional module `@mongodb-js/zstd` not found. Please upgrade Node.js or install `@mongodb-js/zstd` to enable zstd compression";
+      } else if (library === "addon") {
+        message = "Optional module `@mongodb-js/zstd` not found and the `zstdLibrary` option is set to 'addon'. Please install `@mongodb-js/zstd` or change the `zstdLibrary` option to enable zstd compression";
+      } else {
+        message = "Built-in zstd is unavailable (requires Node.js 22.15.0 or later) and the `zstdLibrary` option is set to 'builtin'. Please upgrade Node.js or change the `zstdLibrary` option to enable zstd compression";
+      }
+      return makeErrorModule(new error_1.MongoMissingDependencyError(message, { cause, dependencyName: "zstd" }));
+    }
+    function getZstdLibrary(library) {
+      let addOnError;
+      if (library !== "builtin") {
+        try {
+          return require("@mongodb-js/zstd");
+        } catch (error) {
+          addOnError = error;
+        }
+      }
+      if (library !== "addon") {
+        const builtInZstd = getBuiltInZstdLibrary();
+        if (builtInZstd != null) {
+          return builtInZstd;
+        }
+      }
+      return makeMissingZstdError(library, addOnError ?? new Error("zlib.zstdCompress and zlib.zstdDecompress are not available"));
     }
     function getAwsCredentialProvider() {
       try {
@@ -58227,7 +58696,9 @@ var require_compression = __commonJS({
       zstd: 3
     });
     exports2.uncompressibleCommands = /* @__PURE__ */ new Set([
+      "hello",
       constants_1.LEGACY_HELLO_COMMAND,
+      constants_1.LEGACY_HELLO_COMMAND_CAMEL_CASE,
       "saslStart",
       "saslContinue",
       "getnonce",
@@ -58257,7 +58728,7 @@ var require_compression = __commonJS({
         });
       });
     };
-    var zstd;
+    var zstdLibraryCache = /* @__PURE__ */ new Map();
     var Snappy = null;
     function loadSnappy() {
       if (Snappy == null) {
@@ -58277,7 +58748,7 @@ var require_compression = __commonJS({
           return await Snappy.compress(dataToBeCompressed);
         }
         case "zstd": {
-          loadZstd();
+          const zstd = loadZstd(options.zstdLibrary);
           if ("kModuleError" in zstd) {
             throw zstd["kModuleError"];
           }
@@ -58294,7 +58765,7 @@ var require_compression = __commonJS({
         }
       }
     }
-    async function decompress(compressorID, compressedData) {
+    async function decompress(compressorID, compressedData, zstdLibrary) {
       if (compressorID !== exports2.Compressor.snappy && compressorID !== exports2.Compressor.zstd && compressorID !== exports2.Compressor.zlib && compressorID !== exports2.Compressor.none) {
         throw new error_1.MongoDecompressionError(`Server sent message compressed using an unsupported compressor. (Received compressor ID ${compressorID})`);
       }
@@ -58304,7 +58775,7 @@ var require_compression = __commonJS({
           return await Snappy.uncompress(compressedData, { asBuffer: true });
         }
         case exports2.Compressor.zstd: {
-          loadZstd();
+          const zstd = loadZstd(zstdLibrary);
           if ("kModuleError" in zstd) {
             throw zstd["kModuleError"];
           }
@@ -58318,10 +58789,14 @@ var require_compression = __commonJS({
         }
       }
     }
-    function loadZstd() {
-      if (!zstd) {
-        zstd = (0, deps_1.getZstdLibrary)();
+    function loadZstd(library) {
+      const key = library ?? "default";
+      let zstd = zstdLibraryCache.get(key);
+      if (zstd == null) {
+        zstd = (0, deps_1.getZstdLibrary)(library);
+        zstdLibraryCache.set(key, zstd);
       }
+      return zstd;
     }
     var MESSAGE_HEADER_SIZE = 16;
     async function compressCommand(command, description) {
@@ -58332,7 +58807,7 @@ var require_compression = __commonJS({
       const data = await finalCommand.toBin();
       return bson_1.ByteUtils.concat(data);
     }
-    async function decompressResponse(message) {
+    async function decompressResponse(message, options) {
       const messageHeader = {
         length: (0, bson_1.readInt32LE)(message, 0),
         requestId: (0, bson_1.readInt32LE)(message, 4),
@@ -58353,7 +58828,7 @@ var require_compression = __commonJS({
       const compressorID = message[MESSAGE_HEADER_SIZE + 8];
       const compressedBuffer = message.slice(MESSAGE_HEADER_SIZE + 9);
       const ResponseType = header.opCode === constants_2.OP_MSG ? commands_1.OpMsgResponse : commands_1.OpReply;
-      const messageBody = await decompress(compressorID, compressedBuffer);
+      const messageBody = await decompress(compressorID, compressedBuffer, options?.zstdLibrary);
       if (messageBody.length !== header.length) {
         throw new error_1.MongoDecompressionError("Message body and message header must be the same length");
       }
@@ -58783,7 +59258,8 @@ var require_commands = __commonJS({
         this.command = command;
         this.options = {
           zlibCompressionLevel: options.zlibCompressionLevel,
-          agreedCompressor: options.agreedCompressor
+          agreedCompressor: options.agreedCompressor,
+          ...options.zstdLibrary != null ? { zstdLibrary: options.zstdLibrary } : {}
         };
       }
       // Return whether a command contains an uncompressible command term
@@ -59055,7 +59531,7 @@ var require_sort2 = __commonJS({
       return Array.isArray(value);
     }
     function pairToMap(v) {
-      return /* @__PURE__ */ new Map([[`${v[0]}`, prepareDirection([v[1]])]]);
+      return /* @__PURE__ */ new Map([[`${v[0]}`, prepareDirection(v[1])]]);
     }
     function deepToMap(t) {
       const sortEntries = t.map(([k, v]) => [`${k}`, prepareDirection(v)]);
@@ -60188,7 +60664,7 @@ var require_unordered = __commonJS({
         if (batchType === common_1.BatchType.INSERT) {
           this.s.currentInsertBatch = this.s.currentBatch;
           this.s.bulkResult.insertedIds.push({
-            index: this.s.bulkResult.insertedIds.length,
+            index: this.s.currentIndex - 1,
             _id: document._id
           });
         } else if (batchType === common_1.BatchType.UPDATE) {
@@ -61146,7 +61622,6 @@ var require_sessions = __commonJS({
     var read_concern_1 = require_read_concern();
     var read_preference_1 = require_read_preference();
     var common_1 = require_common();
-    var timeout_1 = require_timeout();
     var transactions_1 = require_transactions();
     var utils_1 = require_utils3();
     var write_concern_1 = require_write_concern();
@@ -61178,7 +61653,6 @@ var require_sessions = __commonJS({
         this.sessionPool = sessionPool;
         this.hasEnded = false;
         this.clientOptions = clientOptions;
-        this.timeoutMS = options.defaultTimeoutMS ?? client2.s.options?.timeoutMS;
         this.explicit = !!options.explicit;
         this._serverSession = this.explicit ? this.sessionPool.acquire() : null;
         this.txnNumberIncrement = 0;
@@ -61361,9 +61835,9 @@ var require_sessions = __commonJS({
       /**
        * Commits the currently active transaction in this session.
        *
-       * @param options - Optional options, can be used to override `defaultTimeoutMS`.
+       * @param _options - `timeoutMS` is deprecated and has no effect.
        */
-      async commitTransaction(options) {
+      async commitTransaction(_options) {
         if (this.transaction.state === transactions_1.TxnState.NO_TRANSACTION) {
           throw new error_1.MongoTransactionError("No transaction started");
         }
@@ -61375,10 +61849,9 @@ var require_sessions = __commonJS({
           throw new error_1.MongoTransactionError("Cannot call commitTransaction after calling abortTransaction");
         }
         const command = { commitTransaction: 1 };
-        const timeoutMS = typeof options?.timeoutMS === "number" ? options.timeoutMS : typeof this.timeoutMS === "number" ? this.timeoutMS : null;
         const wc = this.transaction.options.writeConcern ?? this.clientOptions?.writeConcern;
         if (wc != null) {
-          if (timeoutMS == null && this.timeoutContext == null) {
+          if (this.timeoutContext == null) {
             write_concern_1.WriteConcern.apply(command, { wtimeoutMS: 1e4, w: "majority", ...wc });
           } else {
             const wcKeys = Object.keys(wc);
@@ -61387,7 +61860,7 @@ var require_sessions = __commonJS({
           }
         }
         if (this.transaction.state === transactions_1.TxnState.TRANSACTION_COMMITTED || this.commitAttempted) {
-          if (timeoutMS == null && this.timeoutContext == null) {
+          if (this.timeoutContext == null) {
             write_concern_1.WriteConcern.apply(command, { wtimeoutMS: 1e4, ...wc, w: "majority" });
           } else {
             write_concern_1.WriteConcern.apply(command, { w: "majority", ...wc, wtimeoutMS: void 0 });
@@ -61405,13 +61878,8 @@ var require_sessions = __commonJS({
           bypassPinningCheck: true
         });
         operation.maxAttempts = this.clientOptions.maxAdaptiveRetries + 1;
-        const timeoutContext = this.timeoutContext ?? (typeof timeoutMS === "number" ? timeout_1.TimeoutContext.create({
-          serverSelectionTimeoutMS: this.clientOptions.serverSelectionTimeoutMS,
-          socketTimeoutMS: this.clientOptions.socketTimeoutMS,
-          timeoutMS
-        }) : null);
         try {
-          await (0, execute_operation_1.executeOperation)(this.client, operation, timeoutContext);
+          await (0, execute_operation_1.executeOperation)(this.client, operation);
           this.commitAttempted = void 0;
           return;
         } catch (firstCommitError) {
@@ -61430,7 +61898,7 @@ var require_sessions = __commonJS({
                 bypassPinningCheck: true
               });
               op.maxAttempts = remainingAttempts;
-              await (0, execute_operation_1.executeOperation)(this.client, op, timeoutContext);
+              await (0, execute_operation_1.executeOperation)(this.client, op);
               return;
             } catch (retryCommitError) {
               if (shouldAddUnknownTransactionCommitResultLabel(retryCommitError)) {
@@ -61468,14 +61936,8 @@ var require_sessions = __commonJS({
           throw new error_1.MongoTransactionError("Cannot call abortTransaction after calling commitTransaction");
         }
         const command = { abortTransaction: 1 };
-        const timeoutMS = typeof options?.timeoutMS === "number" ? options.timeoutMS : this.timeoutContext?.csotEnabled() ? this.timeoutContext.timeoutMS : typeof this.timeoutMS === "number" ? this.timeoutMS : null;
-        const timeoutContext = timeoutMS != null ? timeout_1.TimeoutContext.create({
-          timeoutMS,
-          serverSelectionTimeoutMS: this.clientOptions.serverSelectionTimeoutMS,
-          socketTimeoutMS: this.clientOptions.socketTimeoutMS
-        }) : null;
         const wc = this.transaction.options.writeConcern ?? this.clientOptions?.writeConcern;
-        if (wc != null && timeoutMS == null) {
+        if (wc != null) {
           write_concern_1.WriteConcern.apply(command, { wtimeoutMS: 1e4, w: "majority", ...wc });
         }
         if (this.transaction.recoveryToken) {
@@ -61487,7 +61949,7 @@ var require_sessions = __commonJS({
           bypassPinningCheck: true
         });
         try {
-          await (0, execute_operation_1.executeOperation)(this.client, operation, timeoutContext);
+          await (0, execute_operation_1.executeOperation)(this.client, operation);
           this.unpin();
           return;
         } catch (firstAbortError) {
@@ -61499,7 +61961,7 @@ var require_sessions = __commonJS({
           }
           if (firstAbortError instanceof error_1.MongoError && (0, error_1.isRetryableWriteError)(firstAbortError)) {
             try {
-              await (0, execute_operation_1.executeOperation)(this.client, operation, timeoutContext);
+              await (0, execute_operation_1.executeOperation)(this.client, operation);
               return;
             } catch (secondAbortError) {
               if (secondAbortError.name === "MongoRuntimeError")
@@ -61559,12 +62021,6 @@ var require_sessions = __commonJS({
        */
       async withTransaction(fn, options) {
         const MAX_TIMEOUT = 12e4;
-        const timeoutMS = options?.timeoutMS ?? this.timeoutMS ?? null;
-        this.timeoutContext = timeoutMS != null ? timeout_1.TimeoutContext.create({
-          timeoutMS,
-          serverSelectionTimeoutMS: this.clientOptions.serverSelectionTimeoutMS,
-          socketTimeoutMS: this.clientOptions.socketTimeoutMS
-        }) : null;
         const csotEnabled = !!this.timeoutContext?.csotEnabled();
         const remainingTimeMS = this.timeoutContext?.csotEnabled() ? this.timeoutContext.remainingTimeMS : MAX_TIMEOUT;
         const deadline = (0, utils_1.processTimeMS)() + remainingTimeMS;
@@ -61916,6 +62372,8 @@ var require_abstract_cursor = __commonJS({
         this.documents = null;
         this.hasEmittedClose = false;
         this.on("error", utils_1.noop);
+        options.timeoutMS = void 0;
+        options.timeoutMode = void 0;
         if (!client2.s.isMongoClient) {
           throw new error_1.MongoRuntimeError("Cursor must be constructed with MongoClient");
         }
@@ -61928,32 +62386,9 @@ var require_abstract_cursor = __commonJS({
         this.cursorOptions = {
           readPreference: options.readPreference && options.readPreference instanceof read_preference_1.ReadPreference ? options.readPreference : read_preference_1.ReadPreference.primary,
           ...(0, bson_1.pluckBSONSerializeOptions)(options),
-          timeoutMS: options?.timeoutContext?.csotEnabled() ? options.timeoutContext.timeoutMS : options.timeoutMS,
           tailable: options.tailable,
           awaitData: options.awaitData
         };
-        if (this.cursorOptions.timeoutMS != null) {
-          if (options.timeoutMode == null) {
-            if (options.tailable) {
-              if (options.awaitData) {
-                if (options.maxAwaitTimeMS != null && options.maxAwaitTimeMS >= this.cursorOptions.timeoutMS)
-                  throw new error_1.MongoInvalidArgumentError("Cannot specify maxAwaitTimeMS >= timeoutMS for a tailable awaitData cursor");
-              }
-              this.cursorOptions.timeoutMode = exports2.CursorTimeoutMode.ITERATION;
-            } else {
-              this.cursorOptions.timeoutMode = exports2.CursorTimeoutMode.LIFETIME;
-            }
-          } else {
-            if (options.tailable && options.timeoutMode === exports2.CursorTimeoutMode.LIFETIME) {
-              throw new error_1.MongoInvalidArgumentError("Cannot set tailable cursor's timeoutMode to LIFETIME");
-            }
-            this.cursorOptions.timeoutMode = options.timeoutMode;
-          }
-        } else {
-          if (options.timeoutMode != null)
-            throw new error_1.MongoInvalidArgumentError("Cannot set timeoutMode without setting timeoutMS");
-        }
-        this.cursorOptions.omitMaxTimeMS = this.cursorOptions.timeoutMS != null && (this.cursorOptions.timeoutMode === exports2.CursorTimeoutMode.ITERATION && !this.cursorOptions.tailable || this.cursorOptions.tailable && !this.cursorOptions.awaitData);
         const readConcern = read_concern_1.ReadConcern.fromOptions(options);
         if (readConcern) {
           this.cursorOptions.readConcern = readConcern;
@@ -62108,6 +62543,12 @@ var require_abstract_cursor = __commonJS({
         });
         return readable;
       }
+      /**
+       * Check if there is any document still available in the cursor.
+       *
+       * Do not call this method while a previous `hasNext()`, `next()` or `tryNext()` call on the same
+       * cursor is still pending. Overlapping calls are not supported.
+       */
       async hasNext() {
         this.signal?.throwIfAborted();
         if (this.cursorId === bson_1.Long.ZERO) {
@@ -62130,7 +62571,12 @@ var require_abstract_cursor = __commonJS({
         }
         return false;
       }
-      /** Get the next available document from the cursor, returns null if no more documents are available. */
+      /**
+       * Get the next available document from the cursor, returns null if no more documents are available.
+       *
+       * Do not call this method while a previous `hasNext()`, `next()` or `tryNext()` call on the same
+       * cursor is still pending. Overlapping calls are not supported.
+       */
       async next() {
         this.signal?.throwIfAborted();
         if (this.cursorId === bson_1.Long.ZERO) {
@@ -62158,6 +62604,9 @@ var require_abstract_cursor = __commonJS({
       }
       /**
        * Try to get the next available document from the cursor or `null` if an empty batch is returned
+       *
+       * Do not call this method while a previous `hasNext()`, `next()` or `tryNext()` call on the same
+       * cursor is still pending. Overlapping calls are not supported.
        */
       async tryNext() {
         this.signal?.throwIfAborted();
@@ -62210,9 +62659,11 @@ var require_abstract_cursor = __commonJS({
       }
       /**
        * Frees any client-side resources used by the cursor.
+       *
+       * @param _options - `timeoutMS` is deprecated and has no effect
        */
-      async close(options) {
-        await this.cleanup(options?.timeoutMS);
+      async close(_options) {
+        await this.cleanup();
       }
       /**
        * Returns an array of documents. The caller is responsible for making sure that there
@@ -62706,7 +63157,6 @@ var require_aggregation_cursor = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.AggregationCursor = void 0;
     var error_1 = require_error3();
-    var explain_1 = require_explain();
     var aggregate_1 = require_aggregate();
     var execute_operation_1 = require_execute_operation();
     var utils_1 = require_utils3();
@@ -62724,8 +63174,9 @@ var require_aggregation_cursor = __commonJS({
       }
       clone() {
         const clonedOptions = (0, utils_1.mergeOptions)({}, this.aggregateOptions);
+        const clonedPipeline = [...this.pipeline];
         delete clonedOptions.session;
-        return new _AggregationCursor(this.client, this.namespace, this.pipeline, {
+        return new _AggregationCursor(this.client, this.namespace, clonedPipeline, {
           ...clonedOptions
         });
       }
@@ -62740,13 +63191,6 @@ var require_aggregation_cursor = __commonJS({
           session,
           signal: this.signal
         };
-        if (options.explain) {
-          try {
-            (0, explain_1.validateExplainTimeoutOptions)(options, explain_1.Explain.fromOptions(options));
-          } catch {
-            throw new error_1.MongoAPIError("timeoutMS cannot be used with explain when explain is specified in aggregateOptions");
-          }
-        }
         const aggregateOperation = new aggregate_1.AggregateOperation(this.namespace, this.pipeline, options);
         const response = await (0, execute_operation_1.executeOperation)(this.client, aggregateOperation, this.timeoutContext);
         return { server: aggregateOperation.server, session, response };
@@ -63055,7 +63499,6 @@ var require_find_cursor = __commonJS({
     exports2.FindCursor = exports2.FLAGS = void 0;
     var responses_1 = require_responses();
     var error_1 = require_error3();
-    var explain_1 = require_explain();
     var count_1 = require_count();
     var execute_operation_1 = require_execute_operation();
     var find_1 = require_find();
@@ -63100,13 +63543,6 @@ var require_find_cursor = __commonJS({
           session,
           signal: this.signal
         };
-        if (options.explain) {
-          try {
-            (0, explain_1.validateExplainTimeoutOptions)(options, explain_1.Explain.fromOptions(options));
-          } catch {
-            throw new error_1.MongoAPIError("timeoutMS cannot be used with explain when explain is specified in findOptions");
-          }
-        }
         const findOperation = new find_1.FindOperation(this.namespace, this.cursorFilter, options);
         const response = await (0, execute_operation_1.executeOperation)(this.client, findOperation, this.timeoutContext);
         this.numReturned = response.batchSize;
@@ -63496,24 +63932,29 @@ var require_indexes2 = __commonJS({
       }
       return key;
     }
-    function resolveIndexDescription(description) {
-      const validProvidedOptions = Object.entries(description).filter(([optionName]) => VALID_INDEX_OPTIONS.has(optionName));
-      return Object.fromEntries(
-        // we support the `version` option, but the `createIndexes` command expects it to be the `v`
-        validProvidedOptions.map(([name, value]) => name === "version" ? ["v", value] : [name, value])
-      );
+    var INDEX_OPTION_RENAMES = /* @__PURE__ */ new Map([
+      ["version", "v"],
+      ["defaultLanguage", "default_language"],
+      ["languageOverride", "language_override"]
+    ]);
+    function resolveIndexDescription(description, allowUnknownIndexOptions) {
+      const providedOptions = Object.entries(description).filter(([optionName]) => (
+        // Ensure `key` is removed, even when `allowUnknownIndexOptions` is true
+        optionName !== "key" && (allowUnknownIndexOptions || VALID_INDEX_OPTIONS.has(optionName))
+      ));
+      return Object.fromEntries(providedOptions.map(([name, value]) => [INDEX_OPTION_RENAMES.get(name) ?? name, value]));
     }
     var CreateIndexesOperation = class _CreateIndexesOperation extends command_1.CommandOperation {
-      constructor(parent, collectionName, indexes, options) {
-        super(parent, options);
+      constructor(parent, collectionName, indexes, allowUnknownIndexOptions, commandOptions) {
+        super(parent, commandOptions);
         this.SERVER_COMMAND_RESPONSE_TYPE = responses_1.MongoDBResponse;
-        this.options = options ?? {};
+        this.options = { ...commandOptions };
         this.options.collation = void 0;
         this.collectionName = collectionName;
         this.indexes = indexes.map((userIndex) => {
           const key = userIndex.key instanceof Map ? userIndex.key : new Map(Object.entries(userIndex.key));
           const name = userIndex.name ?? Array.from(key).flat().join("_");
-          const validIndexOptions = resolveIndexDescription(userIndex);
+          const validIndexOptions = resolveIndexDescription(userIndex, allowUnknownIndexOptions);
           return {
             ...validIndexOptions,
             name,
@@ -63522,13 +63963,25 @@ var require_indexes2 = __commonJS({
         });
         this.ns = parent.s.namespace;
       }
-      static fromIndexDescriptionArray(parent, collectionName, indexes, options) {
-        return new _CreateIndexesOperation(parent, collectionName, indexes, options);
+      /**
+       * Index options are carried by the individual {@link IndexDescription} entries of `indexes`,
+       * so the only options bag this factory takes is the command one.
+       */
+      static fromIndexDescriptionArray(parent, collectionName, indexes, allowUnknownIndexOptions, commandOptions) {
+        return new _CreateIndexesOperation(parent, collectionName, indexes, allowUnknownIndexOptions, commandOptions);
       }
-      static fromIndexSpecification(parent, collectionName, indexSpec, options = {}) {
+      static fromIndexSpecification(parent, collectionName, indexSpec, allowUnknownIndexOptions, indexOptions, commandOptions) {
         const key = constructIndexDescriptionMap(indexSpec);
-        const description = { ...options, key };
-        return new _CreateIndexesOperation(parent, collectionName, [description], options);
+        const description = { ...indexOptions, key };
+        return new _CreateIndexesOperation(
+          parent,
+          collectionName,
+          [description],
+          allowUnknownIndexOptions,
+          // TODO(NODE-7868): Remove the `?? indexOptions` fallback along with the two parameter path.
+          // Once `indexOptions` is index options only it must not reach the command root.
+          commandOptions ?? indexOptions
+        );
       }
       get commandName() {
         return "createIndexes";
@@ -63611,7 +64064,7 @@ var require_list_indexes_cursor = __commonJS({
     var abstract_cursor_1 = require_abstract_cursor();
     var ListIndexesCursor = class _ListIndexesCursor extends abstract_cursor_1.AbstractCursor {
       constructor(collection, options) {
-        super(collection.client, collection.s.namespace, options);
+        super(collection.client, collection.s.namespace, { ...options });
         this.parent = collection;
         this.options = options;
       }
@@ -64021,8 +64474,7 @@ var require_drop = __commonJS({
         return { session: this.session, timeoutContext };
       }
       handleError(error) {
-        const isNamespaceNotFoundError = error instanceof error_1.MongoServerError && error.code === error_1.MONGODB_ERROR_CODES.NamespaceNotFound;
-        if (!isNamespaceNotFoundError) {
+        if (!(error instanceof error_1.MongoServerError && (0, error_1.isNamespaceNotFoundError)(error))) {
           throw error;
         }
       }
@@ -64186,8 +64638,9 @@ var require_collection = __commonJS({
       set hint(v) {
         this.s.collectionHint = (0, utils_1.normalizeHintField)(v);
       }
+      /** @deprecated `timeoutMS` has no effect and will be removed in a future release. */
       get timeoutMS() {
-        return this.s.options.timeoutMS;
+        return void 0;
       }
       /**
        * Inserts a single document into MongoDB. If documents passed in do not contain the **_id** field,
@@ -64374,71 +64827,28 @@ var require_collection = __commonJS({
         const { capped } = await this.options(options);
         return Boolean(capped);
       }
-      /**
-       * Creates an index on the db and collection collection.
-       *
-       * @param indexSpec - The field name or index specification to create an index for
-       * @param options - Optional settings for the command
-       *
-       * @example
-       * ```ts
-       * const collection = client.db('foo').collection('bar');
-       *
-       * await collection.createIndex({ a: 1, b: -1 });
-       *
-       * // Alternate syntax for { c: 1, d: -1 } that ensures order of indexes
-       * await collection.createIndex([ [c, 1], [d, -1] ]);
-       *
-       * // Equivalent to { e: 1 }
-       * await collection.createIndex('e');
-       *
-       * // Equivalent to { f: 1, g: 1 }
-       * await collection.createIndex(['f', 'g'])
-       *
-       * // Equivalent to { h: 1, i: -1 }
-       * await collection.createIndex([ { h: 1 }, { i: -1 } ]);
-       *
-       * // Equivalent to { j: 1, k: -1, l: 2d }
-       * await collection.createIndex(['j', ['k', -1], { l: '2d' }])
-       * ```
-       */
-      async createIndex(indexSpec, options) {
-        const indexes = await (0, execute_operation_1.executeOperation)(this.client, indexes_1.CreateIndexesOperation.fromIndexSpecification(this, this.collectionName, indexSpec, (0, utils_1.resolveOptions)(this, options)));
+      async createIndex(indexSpec, indexOptions, commandOptions) {
+        const operation = commandOptions == null ? indexes_1.CreateIndexesOperation.fromIndexSpecification(
+          this,
+          this.collectionName,
+          indexSpec,
+          false,
+          (0, utils_1.resolveOptions)(this, indexOptions),
+          // at this point indexOptions is the combined index and command options
+          void 0
+        ) : indexes_1.CreateIndexesOperation.fromIndexSpecification(this, this.collectionName, indexSpec, true, indexOptions, (0, utils_1.resolveOptions)(this, commandOptions));
+        const indexes = await (0, execute_operation_1.executeOperation)(this.client, operation);
         return indexes[0];
       }
-      /**
-       * Creates multiple indexes in the collection, this method is only supported for
-       * MongoDB 2.6 or higher. Earlier version of MongoDB will throw a command not supported
-       * error.
-       *
-       * **Note**: Unlike {@link Collection#createIndex| createIndex}, this function takes in raw index specifications.
-       * Index specifications are defined {@link https://www.mongodb.com/docs/manual/reference/command/createIndexes/| here}.
-       *
-       * @param indexSpecs - An array of index specifications to be created
-       * @param options - Optional settings for the command
-       *
-       * @example
-       * ```ts
-       * const collection = client.db('foo').collection('bar');
-       * await collection.createIndexes([
-       *   // Simple index on field fizz
-       *   {
-       *     key: { fizz: 1 },
-       *   }
-       *   // wildcard index
-       *   {
-       *     key: { '$**': 1 }
-       *   },
-       *   // named index on darmok and jalad
-       *   {
-       *     key: { darmok: 1, jalad: -1 }
-       *     name: 'tanagra'
-       *   }
-       * ]);
-       * ```
-       */
-      async createIndexes(indexSpecs, options) {
-        return await (0, execute_operation_1.executeOperation)(this.client, indexes_1.CreateIndexesOperation.fromIndexDescriptionArray(this, this.collectionName, indexSpecs, (0, utils_1.resolveOptions)(this, { ...options, maxTimeMS: void 0 })));
+      async createIndexes(indexSpecs, commandOptions, allowUnknownIndexOptions = false) {
+        return await (0, execute_operation_1.executeOperation)(this.client, indexes_1.CreateIndexesOperation.fromIndexDescriptionArray(
+          this,
+          this.collectionName,
+          indexSpecs,
+          // TODO(NODE-7868): Remove allowUnknownIndexOptions with a default behavior of true in a future major version release
+          allowUnknownIndexOptions,
+          (0, utils_1.resolveOptions)(this, { ...commandOptions, maxTimeMS: void 0 })
+        ));
       }
       /**
        * Drops an index from this collection.
@@ -64462,9 +64872,9 @@ var require_collection = __commonJS({
           await (0, execute_operation_1.executeOperation)(this.client, new indexes_1.DropIndexOperation(this, "*", (0, utils_1.resolveOptions)(this, options)));
           return true;
         } catch (error) {
-          if (error instanceof error_1.MongoOperationTimeoutError)
-            throw error;
-          return false;
+          if (error instanceof error_1.MongoServerError && (0, error_1.isNamespaceNotFoundError)(error))
+            return false;
+          throw error;
         }
       }
       /**
@@ -64616,60 +65026,6 @@ var require_collection = __commonJS({
        *     expectType<Schema>(change.fullDocument);
        *   });
        * ```
-       *
-       * @remarks
-       * When `timeoutMS` is configured for a change stream, it will have different behaviour depending
-       * on whether the change stream is in iterator mode or emitter mode. In both cases, a change
-       * stream will time out if it does not receive a change event within `timeoutMS` of the last change
-       * event.
-       *
-       * Note that if a change stream is consistently timing out when watching a collection, database or
-       * client that is being changed, then this may be due to the server timing out before it can finish
-       * processing the existing oplog. To address this, restart the change stream with a higher
-       * `timeoutMS`.
-       *
-       * If the change stream times out the initial aggregate operation to establish the change stream on
-       * the server, then the client will close the change stream. If the getMore calls to the server
-       * time out, then the change stream will be left open, but will throw a MongoOperationTimeoutError
-       * when in iterator mode and emit an error event that returns a MongoOperationTimeoutError in
-       * emitter mode.
-       *
-       * To determine whether or not the change stream is still open following a timeout, check the
-       * {@link ChangeStream.closed} getter.
-       *
-       * @example
-       * In iterator mode, if a next() call throws a timeout error, it will attempt to resume the change stream.
-       * The next call can just be retried after this succeeds.
-       * ```ts
-       * const changeStream = collection.watch([], { timeoutMS: 100 });
-       * try {
-       *     await changeStream.next();
-       * } catch (e) {
-       *     if (e instanceof MongoOperationTimeoutError && !changeStream.closed) {
-       *       await changeStream.next();
-       *     }
-       *     throw e;
-       * }
-       * ```
-       *
-       * @example
-       * In emitter mode, if the change stream goes `timeoutMS` without emitting a change event, it will
-       * emit an error event that returns a MongoOperationTimeoutError, but will not close the change
-       * stream unless the resume attempt fails. There is no need to re-establish change listeners as
-       * this will automatically continue emitting change events once the resume attempt completes.
-       *
-       * ```ts
-       * const changeStream = collection.watch([], { timeoutMS: 100 });
-       * changeStream.on('change', console.log);
-       * changeStream.on('error', e => {
-       *     if (e instanceof MongoOperationTimeoutError && !changeStream.closed) {
-       *         // do nothing
-       *     } else {
-       *         changeStream.close();
-       *     }
-       * });
-       * ```
-       *
        * @param pipeline - An array of {@link https://www.mongodb.com/docs/manual/reference/operator/aggregation-pipeline/|aggregation pipeline stages} through which to pass change stream documents. This allows for filtering (using $match) and manipulating the change stream documents.
        * @param options - Optional settings for the command
        * @typeParam TLocal - Type of the data being detected by the change stream
@@ -64722,7 +65078,7 @@ var require_collection = __commonJS({
       listSearchIndexes(indexNameOrOptions, options) {
         options = typeof indexNameOrOptions === "object" ? indexNameOrOptions : options == null ? {} : options;
         const indexName = indexNameOrOptions == null ? null : typeof indexNameOrOptions === "object" ? null : indexNameOrOptions;
-        return new list_search_indexes_cursor_1.ListSearchIndexesCursor(this, indexName, options);
+        return new list_search_indexes_cursor_1.ListSearchIndexesCursor(this, indexName, { ...options });
       }
       /**
        * Creates a single search index for the collection.
@@ -64941,7 +65297,7 @@ var require_list_collections_cursor = __commonJS({
     var abstract_cursor_1 = require_abstract_cursor();
     var ListCollectionsCursor = class _ListCollectionsCursor extends abstract_cursor_1.AbstractCursor {
       constructor(db3, filter, options) {
-        super(db3.client, db3.s.namespace, options);
+        super(db3.client, db3.s.namespace, { ...options });
         this.parent = db3;
         this.filter = filter;
         this.options = options;
@@ -65164,7 +65520,7 @@ var require_create_collection = __commonJS({
       }
       const coll = await (0, execute_operation_1.executeOperation)(db3.client, new CreateCollectionOperation(db3, name, options), timeoutContext);
       if (encryptedFields) {
-        const createIndexOp = indexes_1.CreateIndexesOperation.fromIndexSpecification(db3, name, { __safeContent__: 1 }, { session: options.session });
+        const createIndexOp = indexes_1.CreateIndexesOperation.fromIndexSpecification(db3, name, { __safeContent__: 1 }, false, { session: options.session }, void 0);
         await (0, execute_operation_1.executeOperation)(db3.client, createIndexOp, timeoutContext);
       }
       return coll;
@@ -65205,9 +65561,7 @@ var require_drop2 = __commonJS({
         return true;
       }
       handleError(error) {
-        if (!(error instanceof __1.MongoServerError))
-          throw error;
-        if (Number(error.code) !== error_1.MONGODB_ERROR_CODES.NamespaceNotFound)
+        if (!(error instanceof __1.MongoServerError && (0, error_1.isNamespaceNotFoundError)(error)))
           throw error;
         return false;
       }
@@ -65444,8 +65798,7 @@ var require_db = __commonJS({
       "enableUtf8Validation",
       "promoteValues",
       "compression",
-      "retryWrites",
-      "timeoutMS"
+      "retryWrites"
     ];
     var Db2 = class {
       static {
@@ -65534,8 +65887,9 @@ var require_db = __commonJS({
       get namespace() {
         return this.s.namespace.toString();
       }
+      /** @deprecated `timeoutMS` has no effect and will be removed in a future release. */
       get timeoutMS() {
-        return this.s.options?.timeoutMS;
+        return void 0;
       }
       /**
        * Create a new collection on a server with the specified options. Use this to create capped collections.
@@ -65677,7 +66031,7 @@ var require_db = __commonJS({
        * @param options - Optional settings for the command
        */
       async createIndex(name, indexSpec, options) {
-        const indexes = await (0, execute_operation_1.executeOperation)(this.client, indexes_1.CreateIndexesOperation.fromIndexSpecification(this, name, indexSpec, options));
+        const indexes = await (0, execute_operation_1.executeOperation)(this.client, indexes_1.CreateIndexesOperation.fromIndexSpecification(this, name, indexSpec, false, options ?? {}, void 0));
         return indexes[0];
       }
       /**
@@ -65718,59 +66072,6 @@ var require_db = __commonJS({
        * watch() accepts two generic arguments for distinct use cases:
        * - The first is to provide the schema that may be defined for all the collections within this database
        * - The second is to override the shape of the change stream document entirely, if it is not provided the type will default to ChangeStreamDocument of the first argument
-       *
-       * @remarks
-       * When `timeoutMS` is configured for a change stream, it will have different behaviour depending
-       * on whether the change stream is in iterator mode or emitter mode. In both cases, a change
-       * stream will time out if it does not receive a change event within `timeoutMS` of the last change
-       * event.
-       *
-       * Note that if a change stream is consistently timing out when watching a collection, database or
-       * client that is being changed, then this may be due to the server timing out before it can finish
-       * processing the existing oplog. To address this, restart the change stream with a higher
-       * `timeoutMS`.
-       *
-       * If the change stream times out the initial aggregate operation to establish the change stream on
-       * the server, then the client will close the change stream. If the getMore calls to the server
-       * time out, then the change stream will be left open, but will throw a MongoOperationTimeoutError
-       * when in iterator mode and emit an error event that returns a MongoOperationTimeoutError in
-       * emitter mode.
-       *
-       * To determine whether or not the change stream is still open following a timeout, check the
-       * {@link ChangeStream.closed} getter.
-       *
-       * @example
-       * In iterator mode, if a next() call throws a timeout error, it will attempt to resume the change stream.
-       * The next call can just be retried after this succeeds.
-       * ```ts
-       * const changeStream = collection.watch([], { timeoutMS: 100 });
-       * try {
-       *     await changeStream.next();
-       * } catch (e) {
-       *     if (e instanceof MongoOperationTimeoutError && !changeStream.closed) {
-       *       await changeStream.next();
-       *     }
-       *     throw e;
-       * }
-       * ```
-       *
-       * @example
-       * In emitter mode, if the change stream goes `timeoutMS` without emitting a change event, it will
-       * emit an error event that returns a MongoOperationTimeoutError, but will not close the change
-       * stream unless the resume attempt fails. There is no need to re-establish change listeners as
-       * this will automatically continue emitting change events once the resume attempt completes.
-       *
-       * ```ts
-       * const changeStream = collection.watch([], { timeoutMS: 100 });
-       * changeStream.on('change', console.log);
-       * changeStream.on('error', e => {
-       *     if (e instanceof MongoOperationTimeoutError && !changeStream.closed) {
-       *         // do nothing
-       *     } else {
-       *         changeStream.close();
-       *     }
-       * });
-       * ```
        * @param pipeline - An array of {@link https://www.mongodb.com/docs/manual/reference/operator/aggregation-pipeline/|aggregation pipeline stages} through which to pass change stream documents. This allows for filtering (using $match) and manipulating the change stream documents.
        * @param options - Optional settings for the command
        * @typeParam TSchema - Type of the data being detected by the change stream
@@ -65793,7 +66094,7 @@ var require_db = __commonJS({
        * @param options - Configurations for running the command, bson options will apply to getMores
        */
       runCursorCommand(command, options) {
-        return new run_command_cursor_1.RunCommandCursor(this, command, options);
+        return new run_command_cursor_1.RunCommandCursor(this, command, { ...options });
       }
     };
     exports2.Db = Db2;
@@ -66085,12 +66386,15 @@ var require_mongo_credentials = __commonJS({
         if ((this.mechanism === providers_1.AuthMechanism.MONGODB_GSSAPI || this.mechanism === providers_1.AuthMechanism.MONGODB_PLAIN || this.mechanism === providers_1.AuthMechanism.MONGODB_SCRAM_SHA1 || this.mechanism === providers_1.AuthMechanism.MONGODB_SCRAM_SHA256) && !this.username) {
           throw new error_1.MongoMissingCredentialsError(`Username required for mechanism '${this.mechanism}'`);
         }
+        if (this.mechanism === providers_1.AuthMechanism.MONGODB_PLAIN && (this.username.includes("\0") || this.password.includes("\0"))) {
+          throw new error_1.MongoInvalidArgumentError(`Username and password cannot contain NUL characters for mechanism '${this.mechanism}'`);
+        }
         if (this.mechanism === providers_1.AuthMechanism.MONGODB_OIDC) {
           if (this.username && this.mechanismProperties.ENVIRONMENT && this.mechanismProperties.ENVIRONMENT !== "azure") {
-            throw new error_1.MongoInvalidArgumentError(`username and ENVIRONMENT '${this.mechanismProperties.ENVIRONMENT}' may not be used together for mechanism '${this.mechanism}'.`);
+            throw new error_1.MongoInvalidArgumentError(`username and a non-azure ENVIRONMENT may not be used together for mechanism '${this.mechanism}'.`);
           }
           if (this.username && this.password) {
-            throw new error_1.MongoInvalidArgumentError(`No password is allowed in ENVIRONMENT '${this.mechanismProperties.ENVIRONMENT}' for '${this.mechanism}'.`);
+            throw new error_1.MongoInvalidArgumentError(`No password is allowed with a username for '${this.mechanism}'.`);
           }
           if ((this.mechanismProperties.ENVIRONMENT === "azure" || this.mechanismProperties.ENVIRONMENT === "gcp") && !this.mechanismProperties.TOKEN_RESOURCE) {
             throw new error_1.MongoInvalidArgumentError(TOKEN_RESOURCE_MISSING_ERROR);
@@ -66100,6 +66404,9 @@ var require_mongo_credentials = __commonJS({
           }
           if (!this.mechanismProperties.ENVIRONMENT && !this.mechanismProperties.OIDC_CALLBACK && !this.mechanismProperties.OIDC_HUMAN_CALLBACK) {
             throw new error_1.MongoInvalidArgumentError(`Either a ENVIRONMENT, OIDC_CALLBACK, or OIDC_HUMAN_CALLBACK must be specified for mechanism '${this.mechanism}'.`);
+          }
+          if (this.mechanismProperties.ENVIRONMENT && (this.mechanismProperties.OIDC_CALLBACK || this.mechanismProperties.OIDC_HUMAN_CALLBACK)) {
+            throw new error_1.MongoInvalidArgumentError(`ENVIRONMENT may not be used together with OIDC_CALLBACK or OIDC_HUMAN_CALLBACK for mechanism '${this.mechanism}'.`);
           }
           if (this.mechanismProperties.ALLOWED_HOSTS) {
             const hosts = this.mechanismProperties.ALLOWED_HOSTS;
@@ -66115,7 +66422,7 @@ var require_mongo_credentials = __commonJS({
         }
         if (providers_1.AUTH_MECHS_AUTH_SRC_EXTERNAL.has(this.mechanism)) {
           if (this.source != null && this.source !== "$external") {
-            throw new error_1.MongoAPIError(`Invalid source '${this.source}' for mechanism '${this.mechanism}' specified.`);
+            throw new error_1.MongoAPIError(`Invalid source for mechanism '${this.mechanism}' specified, it must be '$external'.`);
           }
         }
         if (this.mechanism === providers_1.AuthMechanism.MONGODB_PLAIN && this.source == null) {
@@ -66130,8 +66437,27 @@ var require_mongo_credentials = __commonJS({
         }
         const canonicalization = this.mechanismProperties.CANONICALIZE_HOST_NAME ?? false;
         if (!Object.values(gssapi_1.GSSAPICanonicalizationValue).includes(canonicalization)) {
-          throw new error_1.MongoAPIError(`Invalid CANONICALIZE_HOST_NAME value: ${canonicalization}`);
+          throw new error_1.MongoAPIError("Invalid CANONICALIZE_HOST_NAME value");
         }
+      }
+      /** @internal */
+      [Symbol.for("nodejs.util.inspect.custom")](_depth, options, inspect) {
+        return inspect(this.toJSON(), options);
+      }
+      /** @internal */
+      toJSON() {
+        const redacted = {
+          ...this,
+          username: "<redacted>",
+          password: "<redacted>"
+        };
+        if (this.mechanismProperties.AWS_SESSION_TOKEN != null) {
+          redacted.mechanismProperties = {
+            ...this.mechanismProperties,
+            AWS_SESSION_TOKEN: "<redacted>"
+          };
+        }
+        return redacted;
       }
       static merge(creds, options) {
         return new _MongoCredentials({
@@ -66152,7 +66478,7 @@ var require_package2 = __commonJS({
   "../../node_modules/mongodb/package.json"(exports2, module2) {
     module2.exports = {
       name: "mongodb",
-      version: "7.6.0",
+      version: "7.10.1",
       description: "The official MongoDB driver for Node.js",
       main: "lib/index.js",
       files: [
@@ -66177,9 +66503,9 @@ var require_package2 = __commonJS({
         email: "dbx-node@mongodb.com"
       },
       dependencies: {
-        "@mongodb-js/saslprep": "^1.4.11",
-        bson: "^7.2.0",
-        "mongodb-connection-string-url": "^7.0.1"
+        "@mongodb-js/saslprep": "^1.5.0",
+        bson: "^7.3.4",
+        "mongodb-connection-string-url": "^7.0.2"
       },
       peerDependencies: {
         "@aws-sdk/credential-providers": "^3.806.0",
@@ -66214,55 +66540,55 @@ var require_package2 = __commonJS({
         }
       },
       devDependencies: {
-        "@aws-sdk/credential-providers": "^3.876.0",
+        "@aws-sdk/credential-providers": "^3.1117.0",
         "@iarna/toml": "^2.2.5",
         "@istanbuljs/nyc-config-typescript": "^1.0.2",
-        "@microsoft/api-extractor": "^7.58.7",
-        "@microsoft/tsdoc-config": "^0.18.1",
+        "@microsoft/api-extractor": "^7.60.1",
+        "@microsoft/tsdoc-config": "^0.18.3",
         "@mongodb-js/zstd": "^7.0.0",
-        "@types/chai-subset": "^1.3.5",
+        "@types/chai-subset": "^1.3.6",
         "@types/express": "^5.0.6",
         "@types/kerberos": "^1.1.5",
-        "@types/mocha": "^10.0.9",
-        "@types/node": "^22.15.3",
+        "@types/mocha": "^10.0.10",
+        "@types/node": "^22.20.1",
         "@types/saslprep": "^1.0.3",
-        "@types/semver": "^7.7.0",
+        "@types/semver": "^7.8.0",
         "@types/sinon": "^17.0.4",
         "@types/whatwg-url": "^13.0.0",
-        "@typescript-eslint/eslint-plugin": "^8.60.1",
-        "@typescript-eslint/parser": "^8.31.1",
+        "@typescript-eslint/eslint-plugin": "^8.72.1",
+        "@typescript-eslint/parser": "^8.68.0",
         aws4: "^1.13.2",
-        chai: "^5.3.3",
+        chai: "^6.3.0",
         "chai-subset": "^1.6.0",
-        chalk: "^4.1.2",
-        esbuild: "^0.28.0",
-        eslint: "^9.39.1",
+        chalk: "^5.6.2",
+        esbuild: "^0.28.2",
+        eslint: "^9.39.5",
         "eslint-config-prettier": "^10.1.8",
-        "eslint-plugin-mocha": "^10.4.1",
-        "eslint-plugin-prettier": "^5.5.6",
-        "eslint-plugin-simple-import-sort": "^12.1.1",
-        "eslint-plugin-tsdoc": "^0.5.2",
+        "eslint-plugin-mocha": "^10.5.0",
+        "eslint-plugin-prettier": "^5.5.7",
+        "eslint-plugin-simple-import-sort": "^14.0.0",
+        "eslint-plugin-tsdoc": "^0.5.4",
         "eslint-plugin-unused-imports": "^4.4.1",
-        express: "^5.2.1",
+        express: "^5.3.0",
         "gcp-metadata": "^7.0.1",
-        "js-yaml": "^4.2.0",
-        mocha: "^11.7.6",
+        "js-yaml": "^5.5.0",
+        mocha: "^12.0.3",
         "mocha-sinon": "^2.1.2",
-        "mongodb-client-encryption": "^7.2.0",
-        nyc: "^17.1.0",
-        prettier: "^3.6.2",
-        semver: "^7.7.2",
+        "mongodb-client-encryption": "^7.2.1",
+        nyc: "^18.0.0",
+        prettier: "3.6.2",
+        semver: "^7.8.6",
         sinon: "^18.0.1",
         "sinon-chai": "^4.0.1",
-        snappy: "7.3.3",
-        socks: "^2.8.7",
+        snappy: "^7.4.3",
+        socks: "^2.8.9",
         "source-map-support": "^0.5.21",
         "ts-node": "^10.9.2",
         tsd: "^0.33.0",
         typescript: "5.8.3",
         "typescript-cached-transpile": "^0.0.6",
         "v8-heapsnapshot": "^1.3.1",
-        yargs: "^18.0.0"
+        yargs: "^18.2.0"
       },
       license: "Apache-2.0",
       engines: {
@@ -66342,9 +66668,11 @@ var require_client_metadata = __commonJS({
   "../../node_modules/mongodb/lib/cmap/handshake/client_metadata.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.LimitedSizeDocument = void 0;
+    exports2.FAAS_ENV_VARIABLES = exports2.AGENT_ENV_UNIDENTIFYING = exports2.AGENT_ENV_VARIABLES = exports2.LimitedSizeDocument = void 0;
     exports2.isDriverInfoEqual = isDriverInfoEqual;
     exports2.makeClientMetadata = makeClientMetadata;
+    exports2.resetDockerPromise = resetDockerPromise;
+    exports2.getAgentEnv = getAgentEnv;
     exports2.getFAASEnv = getFAASEnv;
     var process2 = require("process");
     var bson_1 = require_bson2();
@@ -66368,12 +66696,21 @@ var require_client_metadata = __commonJS({
       /** Only adds key/value if the bsonByteLength is less than MAX_SIZE */
       ifItFitsItSits(key, value) {
         const newElementSize = bson_1.BSON.serialize((/* @__PURE__ */ new Map()).set(key, value)).byteLength - 5;
-        if (newElementSize + this.documentSize > this.maxSize) {
+        let baseDocumentSize = this.documentSize;
+        if (this.document.has(key)) {
+          baseDocumentSize -= bson_1.BSON.serialize((/* @__PURE__ */ new Map()).set(key, this.document.get(key))).byteLength - 5;
+        }
+        if (newElementSize + baseDocumentSize > this.maxSize) {
           return false;
         }
-        this.documentSize += newElementSize;
+        this.documentSize = baseDocumentSize + newElementSize;
         this.document.set(key, value);
         return true;
+      }
+      /** The most bytes a string value can occupy under a new key while still fitting in the document */
+      remainingStringBytes(key) {
+        const emptyElementSize = bson_1.BSON.serialize((/* @__PURE__ */ new Map()).set(key, "")).byteLength - 5;
+        return Math.max(0, this.maxSize - this.documentSize - emptyElementSize);
       }
       toObject() {
         return bson_1.BSON.deserialize(bson_1.BSON.serialize(this.document), {
@@ -66385,12 +66722,20 @@ var require_client_metadata = __commonJS({
       }
     };
     exports2.LimitedSizeDocument = LimitedSizeDocument;
+    var APP_NAME_TRUNCATION_LIMIT_BYTES = 128;
     async function makeClientMetadata(driverInfoList, { appName = "", runtime }) {
       const { os: os2 } = await runtime;
       const metadataDocument = new LimitedSizeDocument(512);
+      const fit = (key, value) => {
+        if (!(value instanceof Map))
+          return metadataDocument.ifItFitsItSits(key, value);
+        return value.size === 0 || metadataDocument.ifItFitsItSits(key, new Map(value));
+      };
+      const osInfo = (/* @__PURE__ */ new Map()).set("type", os2.type());
+      const envInfo = /* @__PURE__ */ new Map();
       if (appName.length > 0) {
-        const name = bson_1.ByteUtils.utf8ByteLength(appName) <= 128 ? appName : bson_1.ByteUtils.toUTF8(bson_1.ByteUtils.fromUTF8(appName), 0, 128, false);
-        metadataDocument.ifItFitsItSits("application", { name });
+        const name = utils_1.DriverStringUtils.truncateStringBytes(appName, APP_NAME_TRUNCATION_LIMIT_BYTES);
+        fit("application", { name });
       }
       const driverInfo = {
         name: "nodejs",
@@ -66404,8 +66749,11 @@ var require_client_metadata = __commonJS({
           driverInfo.version = `${driverInfo.version}|${v}`;
         }
       }
-      if (!metadataDocument.ifItFitsItSits("driver", driverInfo)) {
+      if (!fit("driver", driverInfo)) {
         throw new error_1.MongoInvalidArgumentError("Unable to include driverInfo name and version, metadata cannot exceed 512 bytes");
+      }
+      if (!fit("os", osInfo)) {
+        throw new error_1.MongoInvalidArgumentError("Unable to include os.type, metadata cannot exceed 512 bytes");
       }
       let runtimeInfo = getRuntimeInfo();
       for (const { platform = "" } of driverInfoList) {
@@ -66413,69 +66761,93 @@ var require_client_metadata = __commonJS({
           runtimeInfo = `${runtimeInfo}|${platform}`;
         }
       }
-      if (!metadataDocument.ifItFitsItSits("platform", runtimeInfo)) {
-        throw new error_1.MongoInvalidArgumentError("Unable to include driverInfo platform, metadata cannot exceed 512 bytes");
-      }
-      const osInfo = (/* @__PURE__ */ new Map()).set("name", os2.platform()).set("architecture", os2.arch()).set("version", os2.release()).set("type", os2.type());
-      if (!metadataDocument.ifItFitsItSits("os", osInfo)) {
-        for (const key of osInfo.keys()) {
-          osInfo.delete(key);
-          if (osInfo.size === 0)
-            break;
-          if (metadataDocument.ifItFitsItSits("os", osInfo))
-            break;
-        }
+      if (!fit("platform", runtimeInfo)) {
+        const limit = metadataDocument.remainingStringBytes("platform");
+        fit("platform", utils_1.DriverStringUtils.truncateStringBytes(runtimeInfo, limit));
       }
       const faasEnv = getFAASEnv();
-      if (faasEnv != null) {
-        if (!metadataDocument.ifItFitsItSits("env", faasEnv)) {
-          for (const key of faasEnv.keys()) {
-            faasEnv.delete(key);
-            if (faasEnv.size === 0)
-              break;
-            if (metadataDocument.ifItFitsItSits("env", faasEnv))
-              break;
+      if (faasEnv.has("name"))
+        envInfo.set("name", faasEnv.get("name"));
+      if (fit("env", envInfo)) {
+        osInfo.set("name", os2.platform()).set("architecture", os2.arch()).set("version", os2.release());
+        if (fit("os", osInfo)) {
+          const agentEnv = getAgentEnv();
+          if (agentEnv.length > 0)
+            envInfo.set("agent", agentEnv);
+          if (fit("env", envInfo)) {
+            for (const [k, v] of faasEnv) {
+              if (k !== "name")
+                envInfo.set(k, v);
+            }
+            const containerMetadata = await getContainerMetadata();
+            if (containerMetadata.size > 0)
+              envInfo.set("container", containerMetadata);
+            fit("env", envInfo);
           }
         }
       }
-      return await addContainerMetadata(metadataDocument.toObject());
+      return metadataDocument.toObject();
     }
     var dockerPromise;
+    function resetDockerPromise(value) {
+      dockerPromise = value;
+    }
     async function getContainerMetadata() {
       dockerPromise ??= (0, utils_1.fileIsAccessible)("/.dockerenv");
       const isDocker = await dockerPromise;
       const { KUBERNETES_SERVICE_HOST = "" } = process2.env;
       const isKubernetes = KUBERNETES_SERVICE_HOST.length > 0 ? true : false;
-      const containerMetadata = {};
+      const containerMetadata = /* @__PURE__ */ new Map();
       if (isDocker)
-        containerMetadata.runtime = "docker";
+        containerMetadata.set("runtime", "docker");
       if (isKubernetes)
-        containerMetadata.orchestrator = "kubernetes";
+        containerMetadata.set("orchestrator", "kubernetes");
       return containerMetadata;
     }
-    async function addContainerMetadata(originalMetadata) {
-      const containerMetadata = await getContainerMetadata();
-      if (Object.keys(containerMetadata).length === 0)
-        return originalMetadata;
-      const extendedMetadata = new LimitedSizeDocument(512);
-      const extendedEnvMetadata = {
-        ...originalMetadata?.env,
-        container: containerMetadata
-      };
-      for (const [key, val] of Object.entries(originalMetadata)) {
-        if (key !== "env") {
-          extendedMetadata.ifItFitsItSits(key, val);
-        } else {
-          if (!extendedMetadata.ifItFitsItSits("env", extendedEnvMetadata)) {
-            extendedMetadata.ifItFitsItSits("env", val);
+    exports2.AGENT_ENV_VARIABLES = [
+      ["CLAUDECODE", "claude_code"],
+      ["CLAUDE_CODE_ENTRYPOINT", "claude_code"],
+      ["CURSOR_AGENT", "cursor"],
+      ["CODEX_SANDBOX", "codex_cli"],
+      ["CLINE_ACTIVE", "cline"],
+      ["GEMINI_CLI", "gemini_cli"],
+      ["AUGMENT_AGENT", "auggie_cli"],
+      ["OPENCODE", "opencode_client"],
+      ["OPENCODE_CLIENT", "opencode_client"],
+      ["TRAE_AI_SHELL_ID", "trae_ai"],
+      ["GOOSE_TERMINAL", "goose"],
+      ["GOOSE_AGENT", "goose"],
+      ["AI_AGENT", null]
+    ];
+    var AGENT_ENV_LIMIT_BYTES = 64;
+    exports2.AGENT_ENV_UNIDENTIFYING = /* @__PURE__ */ new Set(["1", "true"]);
+    function getAgentEnv() {
+      for (const [key, literal] of exports2.AGENT_ENV_VARIABLES) {
+        let envValue = (process2.env[key] ?? "").trim().toLowerCase();
+        if (envValue.length > 0) {
+          envValue = utils_1.DriverStringUtils.truncateStringBytes(envValue, AGENT_ENV_LIMIT_BYTES);
+          if (!literal) {
+            return exports2.AGENT_ENV_UNIDENTIFYING.has(envValue) ? "ai_agent" : envValue;
           }
+          return literal;
         }
       }
-      if (!("env" in originalMetadata)) {
-        extendedMetadata.ifItFitsItSits("env", extendedEnvMetadata);
-      }
-      return extendedMetadata.toObject();
+      return "";
     }
+    exports2.FAAS_ENV_VARIABLES = [
+      "AWS_EXECUTION_ENV",
+      "AWS_LAMBDA_RUNTIME_API",
+      "FUNCTIONS_WORKER_RUNTIME",
+      "K_SERVICE",
+      "FUNCTION_NAME",
+      "VERCEL",
+      "AWS_LAMBDA_FUNCTION_MEMORY_SIZE",
+      "AWS_REGION",
+      "FUNCTION_MEMORY_MB",
+      "FUNCTION_REGION",
+      "FUNCTION_TIMEOUT_SEC",
+      "VERCEL_REGION"
+    ];
     function getFAASEnv() {
       const { AWS_EXECUTION_ENV = "", AWS_LAMBDA_RUNTIME_API = "", FUNCTIONS_WORKER_RUNTIME = "", K_SERVICE = "", FUNCTION_NAME = "", VERCEL = "", AWS_LAMBDA_FUNCTION_MEMORY_SIZE = "", AWS_REGION = "", FUNCTION_MEMORY_MB = "", FUNCTION_REGION = "", FUNCTION_TIMEOUT_SEC = "", VERCEL_REGION = "" } = process2.env;
       const isAWSFaaS = AWS_EXECUTION_ENV.startsWith("AWS_Lambda_") || AWS_LAMBDA_RUNTIME_API.length > 0;
@@ -66517,7 +66889,7 @@ var require_client_metadata = __commonJS({
         faasEnv.set("name", "gcp.func");
         return faasEnv;
       }
-      return null;
+      return faasEnv;
     }
     function getRuntimeInfo() {
       const endianness = bson_1.NumberUtils.isBigEndian ? "BE" : "LE";
@@ -71836,7 +72208,7 @@ var require_client_encryption = __commonJS({
     };
     exports2.ClientEncryption = ClientEncryption;
     function autoSelectSocketOptions(baseOptions) {
-      const options = { autoSelectFamily: true };
+      const options = {};
       if ("autoSelectFamily" in baseOptions) {
         options.autoSelectFamily = baseOptions.autoSelectFamily;
       }
@@ -73226,6 +73598,7 @@ var require_connection = __commonJS({
         this.id = options.id;
         this.address = streamIdentifier(stream, options);
         this.socketTimeoutMS = options.socketTimeoutMS ?? 0;
+        this.zstdLibrary = options.zstdLibrary;
         this.monitorCommands = options.monitorCommands;
         this.serverApi = options.serverApi;
         this.mongoLogger = options.mongoLogger;
@@ -73375,6 +73748,7 @@ var require_connection = __commonJS({
           await this.writeCommand(message, {
             agreedCompressor: this.description.compressor ?? "none",
             zlibCompressionLevel: this.description.zlibCompressionLevel,
+            zstdLibrary: this.zstdLibrary,
             timeoutContext: options.timeoutContext,
             signal: options.signal
           });
@@ -73499,7 +73873,8 @@ var require_connection = __commonJS({
       async writeCommand(command, options) {
         const finalCommand = options.agreedCompressor === "none" || !commands_1.OpCompressedRequest.canCompress(command) ? command : new commands_1.OpCompressedRequest(command, {
           agreedCompressor: options.agreedCompressor ?? "none",
-          zlibCompressionLevel: options.zlibCompressionLevel ?? 0
+          zlibCompressionLevel: options.zlibCompressionLevel ?? 0,
+          zstdLibrary: options.zstdLibrary
         });
         const buffer = bson_1.ByteUtils.concat(await finalCommand.toBin());
         if (options.timeoutContext?.csotEnabled()) {
@@ -73549,7 +73924,7 @@ var require_connection = __commonJS({
           this.dataEvents = (0, on_data_1.onData)(this.messageStream, options);
           this.messageStream.resume();
           for await (const message of this.dataEvents) {
-            const response = await (0, compression_1.decompressResponse)(message);
+            const response = await (0, compression_1.decompressResponse)(message, { zstdLibrary: this.zstdLibrary });
             yield response;
             if (!response.moreToCome) {
               return;
@@ -75244,7 +75619,7 @@ var require_monitor = __commonJS({
           minHeartbeatFrequencyMS: options.minHeartbeatFrequencyMS ?? 500,
           serverMonitoringMode: options.serverMonitoringMode
         });
-        this.isRunningInFaasEnv = (0, client_metadata_1.getFAASEnv)() != null;
+        this.isRunningInFaasEnv = (0, client_metadata_1.getFAASEnv)().size > 0;
         this.mongoLogger = this.server.topology.client?.mongoLogger;
         this.rttSampler = new RTTSampler(10);
         const cancellationToken = this.cancellationToken;
@@ -75699,6 +76074,7 @@ var require_connection_string = __commonJS({
     var mongo_credentials_1 = require_mongo_credentials();
     var providers_1 = require_providers();
     var compression_1 = require_compression();
+    var deps_1 = require_deps();
     var encrypter_1 = require_encrypter();
     var error_1 = require_error3();
     var mongo_client_1 = require_mongo_client();
@@ -75710,6 +76086,27 @@ var require_connection_string = __commonJS({
     var utils_1 = require_utils3();
     var write_concern_1 = require_write_concern();
     var VALID_TXT_RECORDS = ["authSource", "replicaSet", "loadBalanced"];
+    var SRV_ONLY_OPTIONS = [
+      "srvMaxHosts",
+      "srvServiceName",
+      "srvAllowedHostsSuffix",
+      "srvHostValidator"
+    ];
+    var VALID_SINGLE_LABEL_SUFFIXES = /* @__PURE__ */ new Set([
+      // RFC 6761 special use names
+      "test",
+      "localhost",
+      "invalid",
+      "example",
+      // RFC 6762 multicast DNS
+      "local",
+      // Reserved by ICANN for private use
+      "internal",
+      // Not officially reserved by ICANN, but commonly used privately
+      "corp",
+      "home",
+      "mail"
+    ]);
     var LB_SINGLE_HOST_ERROR = "loadBalanced option only supported with a single host in the URI";
     var LB_REPLICA_SET_ERROR = "loadBalanced option not supported with a replicaSet option";
     var LB_DIRECT_CONNECTION_ERROR = "loadBalanced option not supported when directConnection is provided";
@@ -75741,10 +76138,11 @@ var require_connection_string = __commonJS({
       if (addresses.length === 0) {
         throw new error_1.MongoAPIError("No addresses found at host");
       }
-      for (const { name } of addresses) {
-        (0, utils_1.checkParentDomainMatch)(name, lookupAddress);
-      }
-      const hostAddresses = addresses.map((r) => utils_1.HostAddress.fromString(`${r.name}:${r.port ?? 27017}`));
+      const hostAddresses = addresses.map(({ name, port }) => {
+        const host = (0, utils_1.normalizeDnsName)(name);
+        (0, utils_1.verifySrvHost)(host, lookupAddress, options);
+        return utils_1.HostAddress.fromString(`${host}:${port ?? 27017}`);
+      });
       validateLoadBalancedOptions(hostAddresses, options, true);
       let record;
       try {
@@ -75812,12 +76210,12 @@ var require_connection_string = __commonJS({
       if (parsedInt != null) {
         return parsedInt;
       }
-      throw new error_1.MongoParseError(`Expected ${name} to be stringified int value, got: ${value}`);
+      throw new error_1.MongoParseError(`Expected ${name} to be stringified int value`);
     }
     function getUIntFromOptions(name, value) {
       const parsedValue = getIntFromOptions(name, value);
       if (parsedValue < 0) {
-        throw new error_1.MongoParseError(`${name} can only be a positive int value, got: ${value}`);
+        throw new error_1.MongoParseError(`${name} can only be a positive int value, got: ${parsedValue}`);
       }
       return parsedValue;
     }
@@ -75862,7 +76260,15 @@ var require_connection_string = __commonJS({
       if (options.useBigInt64 && typeof options.promoteValues === "boolean" && !options.promoteValues) {
         throw new error_1.MongoAPIError("Must request either bigint or Long for int64 deserialization");
       }
-      const url = new mongodb_connection_string_url_1.default(uri);
+      let url;
+      try {
+        url = new mongodb_connection_string_url_1.default(uri);
+      } catch (error) {
+        if (error.message?.startsWith("Username contains unescaped characters")) {
+          throw new error_1.MongoParseError("Username contains unescaped characters");
+        }
+        throw error;
+      }
       const { hosts, isSRV } = url;
       const mongoOptions = /* @__PURE__ */ Object.create(null);
       mongoOptions.hosts = isSRV ? [] : hosts.map(utils_1.HostAddress.fromString);
@@ -75882,22 +76288,38 @@ var require_connection_string = __commonJS({
         }
         urlOptions.set("auth", [auth]);
       }
+      const supportedKeys = new Set(Object.keys(exports2.OPTIONS).map((s) => s.toLowerCase()));
+      const unsupportedPositions = Array.from(url.searchParams.keys()).flatMap((key, index) => supportedKeys.has(key.toLowerCase()) ? [] : [index + 1]);
+      if (unsupportedPositions.length !== 0) {
+        throw new error_1.MongoParseError(`connection string contains unsupported options, at position: ${unsupportedPositions.join(", ")}`);
+      }
       for (const key of url.searchParams.keys()) {
         const values = url.searchParams.getAll(key);
+        const name = Object.keys(exports2.OPTIONS).find((option) => option.toLowerCase() === key.toLowerCase());
         const isReadPreferenceTags = /readPreferenceTags/i.test(key);
         if (!isReadPreferenceTags && values.length > 1) {
-          throw new error_1.MongoInvalidArgumentError(`URI option "${key}" cannot appear more than once in the connection string`);
+          throw new error_1.MongoInvalidArgumentError(`URI option "${name}" cannot appear more than once in the connection string`);
         }
-        if (!isReadPreferenceTags && values.includes("")) {
-          throw new error_1.MongoAPIError(`URI option "${key}" cannot be specified with no value`);
+        if (!isReadPreferenceTags && values.includes("") && !isIgnoredOption(key)) {
+          throw new error_1.MongoAPIError(`URI option "${name}" cannot be specified with no value`);
         }
         if (!urlOptions.has(key)) {
           urlOptions.set(key, values);
         }
       }
       const objectOptions = new CaseInsensitiveMap(Object.entries(options).filter(([, v]) => v != null));
+      const [uriReadPreference] = urlOptions.get("readPreference") ?? [];
+      if (typeof uriReadPreference === "string" && !read_preference_1.ReadPreference.isValid(uriReadPreference)) {
+        throw new error_1.MongoInvalidArgumentError("readPreference is not a valid read preference mode");
+      }
       if (urlOptions.has("serverApi")) {
         throw new error_1.MongoParseError("URI cannot contain `serverApi`, it can only be passed to the client");
+      }
+      if (urlOptions.has("zstdLibrary")) {
+        throw new error_1.MongoParseError("URI cannot contain `zstdLibrary`, it can only be passed to the client");
+      }
+      if (urlOptions.has("srvHostValidator")) {
+        throw new error_1.MongoParseError("URI cannot contain `srvHostValidator`, it can only be passed to the client");
       }
       const uriMechanismProperties = urlOptions.get("authMechanismProperties");
       if (uriMechanismProperties) {
@@ -75929,7 +76351,7 @@ var require_connection_string = __commonJS({
         }
       }
       checkTLSOptions(allProvidedOptions);
-      const unsupportedOptions = (0, utils_1.setDifference)(allProvidedKeys, Array.from(Object.keys(exports2.OPTIONS)).map((s) => s.toLowerCase()));
+      const unsupportedOptions = (0, utils_1.setDifference)(allProvidedKeys, supportedKeys);
       if (unsupportedOptions.size !== 0) {
         const optionWord = unsupportedOptions.size > 1 ? "options" : "option";
         const isOrAre = unsupportedOptions.size > 1 ? "are" : "is";
@@ -75942,11 +76364,13 @@ var require_connection_string = __commonJS({
             setOption(mongoOptions, key, descriptor, [exports2.DEFAULT_OPTIONS.get(key)]);
           }
         } else {
-          const { deprecated } = descriptor;
+          const { deprecated, ignored } = descriptor;
           if (deprecated) {
             const deprecatedMsg = typeof deprecated === "string" ? `: ${deprecated}` : "";
             (0, utils_1.emitWarning)(`${key} is a deprecated option${deprecatedMsg}`);
           }
+          if (ignored)
+            continue;
           setOption(mongoOptions, key, descriptor, values);
         }
       }
@@ -75996,15 +76420,18 @@ var require_connection_string = __commonJS({
         if (mongoOptions.srvMaxHosts > 0 && typeof mongoOptions.replicaSet === "string") {
           throw new error_1.MongoParseError("Cannot use srvMaxHosts option with replicaSet");
         }
+        if (mongoOptions.srvAllowedHostsSuffix != null && mongoOptions.srvHostValidator != null) {
+          throw new error_1.MongoParseError("Cannot use srvAllowedHostsSuffix together with srvHostValidator");
+        }
         const noUserSpecifiedTLS = !objectOptions.has("tls") && !urlOptions.has("tls");
         const noUserSpecifiedSSL = !objectOptions.has("ssl") && !urlOptions.has("ssl");
         if (noUserSpecifiedTLS && noUserSpecifiedSSL) {
           mongoOptions.tls = true;
         }
       } else {
-        const userSpecifiedSrvOptions = urlOptions.has("srvMaxHosts") || objectOptions.has("srvMaxHosts") || urlOptions.has("srvServiceName") || objectOptions.has("srvServiceName");
-        if (userSpecifiedSrvOptions) {
-          throw new error_1.MongoParseError("Cannot use srvMaxHosts or srvServiceName with a non-srv connection string");
+        const userSpecifiedSrvOptions = SRV_ONLY_OPTIONS.filter((option) => urlOptions.has(option) || objectOptions.has(option));
+        if (userSpecifiedSrvOptions.length > 0) {
+          throw new error_1.MongoParseError(`Cannot use ${userSpecifiedSrvOptions.join(", ")} with a non-srv connection string`);
         }
       }
       if (mongoOptions.directConnection && mongoOptions.hosts.length !== 1) {
@@ -76036,7 +76463,22 @@ var require_connection_string = __commonJS({
       });
       mongoOptions.runtime = (0, runtime_adapters_1.resolveRuntimeAdapters)(options);
       mongoOptions.runtime.then(void 0, utils_1.squashError);
+      mongoOptions[INSPECT_CUSTOM] = inspectRedactedOptions;
+      mongoOptions.toJSON = redactOptions;
       return mongoOptions;
+    }
+    var INSPECT_CUSTOM = Symbol.for("nodejs.util.inspect.custom");
+    function redactOptions() {
+      const redacted = { ...this };
+      delete redacted[INSPECT_CUSTOM];
+      for (const key of ["proxyUsername", "proxyPassword", "passphrase"]) {
+        if (redacted[key] != null)
+          redacted[key] = "<redacted>";
+      }
+      return redacted;
+    }
+    function inspectRedactedOptions(_depth, options, inspect) {
+      return inspect(redactOptions.call(this), options);
     }
     function validateLoadBalancedOptions(hosts, mongoOptions, isSrv) {
       if (mongoOptions.loadBalanced) {
@@ -76054,6 +76496,25 @@ var require_connection_string = __commonJS({
         }
       }
       return;
+    }
+    function normalizeSrvAllowedHostsSuffix(value) {
+      const stripped = value.replace(/^\.+|\.+$/g, "");
+      if (stripped === "") {
+        throw new error_1.MongoParseError("srvAllowedHostsSuffix must contain at least one domain label");
+      }
+      const suffix = (0, utils_1.dnsNameToASCII)(stripped);
+      if (suffix == null) {
+        throw new error_1.MongoParseError("srvAllowedHostsSuffix is not a valid domain name");
+      }
+      if (!suffix.includes(".") && !VALID_SINGLE_LABEL_SUFFIXES.has(suffix)) {
+        throw new error_1.MongoParseError(`srvAllowedHostsSuffix must contain at least two domain labels, or be one of: ${[
+          ...VALID_SINGLE_LABEL_SUFFIXES
+        ].join(", ")}`);
+      }
+      return `.${suffix}`;
+    }
+    function isIgnoredOption(key) {
+      return Object.entries(exports2.OPTIONS).some(([name, descriptor]) => descriptor.ignored && name.toLowerCase() === key.toLowerCase());
     }
     function setOption(mongoOptions, key, descriptor, values) {
       const { target, type, transform } = descriptor;
@@ -76117,9 +76578,13 @@ var require_connection_string = __commonJS({
         target: "credentials",
         transform({ options, values: [value] }) {
           const mechanisms = Object.values(providers_1.AuthMechanism);
-          const [mechanism] = mechanisms.filter((m) => m.match(RegExp(String.raw`\b${value}\b`, "i")));
+          let mechanism;
+          try {
+            [mechanism] = mechanisms.filter((m) => m.match(RegExp(String.raw`\b${value}\b`, "i")));
+          } catch {
+          }
           if (!mechanism) {
-            throw new error_1.MongoParseError(`authMechanism one of ${mechanisms}, got ${value}`);
+            throw new error_1.MongoParseError(`authMechanism must be one of ${mechanisms}`);
           }
           let source = options.credentials?.source;
           if (mechanism === providers_1.AuthMechanism.MONGODB_PLAIN || providers_1.AUTH_MECHS_AUTH_SRC_EXTERNAL.has(mechanism)) {
@@ -76175,8 +76640,7 @@ var require_connection_string = __commonJS({
         type: "record"
       },
       autoSelectFamily: {
-        type: "boolean",
-        default: true
+        type: "boolean"
       },
       autoSelectFamilyAttemptTimeout: {
         type: "uint"
@@ -76215,7 +76679,7 @@ var require_connection_string = __commonJS({
               if (Object.keys(compression_1.Compressor).includes(String(c))) {
                 compressionList.add(String(c));
               } else {
-                throw new error_1.MongoInvalidArgumentError(`${c} is not a valid compression mechanism. Must be one of: ${Object.keys(compression_1.Compressor)}.`);
+                throw new error_1.MongoInvalidArgumentError(`compressors contains a value that is not a valid compression mechanism. Must be one of: ${Object.keys(compression_1.Compressor)}.`);
               }
             }
           }
@@ -76379,7 +76843,7 @@ var require_connection_string = __commonJS({
           if ((0, utils_1.isRecord)(value, ["createPk"]) && typeof value.createPk === "function") {
             return value;
           }
-          throw new error_1.MongoParseError(`Option pkFactory must be an object with a createPk function, got ${value}`);
+          throw new error_1.MongoParseError("Option pkFactory must be an object with a createPk function");
         }
       },
       promoteBuffers: {
@@ -76415,7 +76879,7 @@ var require_connection_string = __commonJS({
           if (value instanceof read_concern_1.ReadConcern || (0, utils_1.isRecord)(value, ["level"])) {
             return read_concern_1.ReadConcern.fromOptions({ ...options.readConcern, ...value });
           }
-          throw new error_1.MongoParseError(`ReadConcern must be an object, got ${JSON.stringify(value)}`);
+          throw new error_1.MongoParseError("ReadConcern must be an object");
         }
       },
       readConcernLevel: {
@@ -76515,9 +76979,35 @@ var require_connection_string = __commonJS({
         type: "string"
       },
       socketTimeoutMS: {
-        // TODO(NODE-6491): deprecated: 'Please use timeoutMS instead',
         default: 0,
         type: "uint"
+      },
+      srvAllowedHostsSuffix: {
+        transform({ values: [value] }) {
+          if (typeof value !== "string") {
+            throw new error_1.MongoParseError("srvAllowedHostsSuffix must be a string");
+          }
+          return normalizeSrvAllowedHostsSuffix(value);
+        }
+      },
+      srvHostValidator: {
+        transform({ values: [value] }) {
+          if (typeof value !== "function") {
+            throw new error_1.MongoParseError("srvHostValidator must be a function");
+          }
+          return (host) => {
+            let isValid;
+            try {
+              isValid = value(host);
+            } catch (error) {
+              throw new error_1.MongoAPIError("srvHostValidator threw an error", { cause: error });
+            }
+            if (typeof isValid !== "boolean") {
+              throw new error_1.MongoAPIError(`srvHostValidator must return a boolean, received ${typeof isValid}`);
+            }
+            return isValid;
+          };
+        }
       },
       srvMaxHosts: {
         type: "uint",
@@ -76532,7 +77022,8 @@ var require_connection_string = __commonJS({
         type: "boolean"
       },
       timeoutMS: {
-        type: "uint"
+        deprecated: "timeoutMS has no effect and will be removed in a future release",
+        ignored: true
       },
       tls: {
         type: "boolean"
@@ -76582,7 +77073,6 @@ var require_connection_string = __commonJS({
         }
       },
       waitQueueTimeoutMS: {
-        // TODO(NODE-6491): deprecated: 'Please use timeoutMS instead',
         default: 0,
         type: "uint"
       },
@@ -76604,7 +77094,7 @@ var require_connection_string = __commonJS({
               }
             });
           }
-          throw new error_1.MongoParseError(`Invalid WriteConcern cannot parse: ${JSON.stringify(value)}`);
+          throw new error_1.MongoParseError("Invalid WriteConcern cannot parse");
         }
       },
       wtimeout: {
@@ -76639,6 +77129,14 @@ var require_connection_string = __commonJS({
       zlibCompressionLevel: {
         default: 0,
         type: "int"
+      },
+      zstdLibrary: {
+        transform({ values: [value] }) {
+          if (!deps_1.ZSTD_LIBRARY_NAMES.includes(value)) {
+            throw new error_1.MongoInvalidArgumentError(`zstdLibrary must be one of: ${deps_1.ZSTD_LIBRARY_NAMES.join(", ")}`);
+          }
+          return value;
+        }
       },
       mongodbLogPath: {
         transform({ values: [value] }) {
@@ -76799,8 +77297,8 @@ var require_mongodb_aws = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.MongoDBAWS = void 0;
-    var bson_1 = require_bson2();
     var BSON = require_bson2();
+    var bson_1 = require_bson2();
     var error_1 = require_error3();
     var utils_1 = require_utils3();
     var auth_provider_1 = require_auth_provider();
@@ -77039,10 +77537,9 @@ var require_callback_workflow = __commonJS({
        * to every 100ms.
        */
       withLock(callback) {
-        let lock = Promise.resolve();
+        let queue = Promise.resolve();
         return async (params) => {
-          await lock;
-          lock = lock.catch(() => null).then(async () => {
+          const execution = queue.then(async () => {
             const difference = Date.now() - this.lastExecutionTime;
             if (difference <= THROTTLE_MS) {
               await (0, promises_1.setTimeout)(THROTTLE_MS - difference, { signal: params.timeoutContext });
@@ -77050,7 +77547,8 @@ var require_callback_workflow = __commonJS({
             this.lastExecutionTime = Date.now();
             return await callback(params);
           });
-          return await lock;
+          queue = execution.then(() => void 0, () => void 0);
+          return await execution;
         };
       }
     };
@@ -79009,6 +79507,8 @@ var require_srv_polling = __commonJS({
         this.srvHost = options.srvHost;
         this.srvMaxHosts = options.srvMaxHosts ?? 0;
         this.srvServiceName = options.srvServiceName ?? "mongodb";
+        this.srvAllowedHostsSuffix = options.srvAllowedHostsSuffix;
+        this.srvHostValidator = options.srvHostValidator;
         this.rescanSrvIntervalMS = 6e4;
         this.heartbeatFrequencyMS = options.heartbeatFrequencyMS ?? 1e4;
         this.haMode = false;
@@ -79066,8 +79566,9 @@ var require_srv_polling = __commonJS({
         const finalAddresses = [];
         for (const record of srvRecords) {
           try {
-            (0, utils_1.checkParentDomainMatch)(record.name, this.srvHost);
-            finalAddresses.push(record);
+            const name = (0, utils_1.normalizeDnsName)(record.name);
+            (0, utils_1.verifySrvHost)(name, this.srvHost, this);
+            finalAddresses.push({ ...record, name });
           } catch (error) {
             (0, utils_1.squashError)(error);
           }
@@ -79208,7 +79709,9 @@ var require_topology = __commonJS({
             heartbeatFrequencyMS: this.s.heartbeatFrequencyMS,
             srvHost: options.srvHost,
             srvMaxHosts: options.srvMaxHosts,
-            srvServiceName: options.srvServiceName
+            srvServiceName: options.srvServiceName,
+            srvAllowedHostsSuffix: options.srvAllowedHostsSuffix,
+            srvHostValidator: options.srvHostValidator
           });
           this.on(_Topology.TOPOLOGY_DESCRIPTION_CHANGED, this.s.detectShardedTopology);
         }
@@ -79744,6 +80247,7 @@ var require_mongo_client = __commonJS({
             return true;
           }
         };
+        Object.defineProperty(this.s, "url", { enumerable: false });
         this.checkForNonGenuineHosts();
       }
       /**
@@ -79804,8 +80308,9 @@ var require_mongo_client = __commonJS({
       get bsonOptions() {
         return this.s.bsonOptions;
       }
+      /** @deprecated `timeoutMS` has no effect and will be removed in a future release. */
       get timeoutMS() {
-        return this.s.options.timeoutMS;
+        return void 0;
       }
       /**
        * Executes a client bulk write operation, available on server 8.0+.
@@ -80046,12 +80551,6 @@ var require_mongo_client = __commonJS({
        * **Connection Pooling Impact:** Calling `connect` will populate the connection pool with one connection
        * to a server selected by the client's configured `readPreference` (defaults to primary).
        *
-       * @remarks
-       * **Timeout Behavior:** When using `timeoutMS`, the connection establishment time does not count against
-       * the timeout for subsequent operations. This means `connect` runs without a `timeoutMS` limit, while
-       * your database operations will still respect the configured timeout. If you need predictable operation
-       * timing with `timeoutMS`, call `connect` explicitly before performing operations.
-       *
        * @see https://www.mongodb.com/docs/manual/reference/connection-string/
        */
       static async connect(url, options) {
@@ -80105,59 +80604,6 @@ var require_mongo_client = __commonJS({
        * watch() accepts two generic arguments for distinct use cases:
        * - The first is to provide the schema that may be defined for all the data within the current cluster
        * - The second is to override the shape of the change stream document entirely, if it is not provided the type will default to ChangeStreamDocument of the first argument
-       *
-       * @remarks
-       * When `timeoutMS` is configured for a change stream, it will have different behaviour depending
-       * on whether the change stream is in iterator mode or emitter mode. In both cases, a change
-       * stream will time out if it does not receive a change event within `timeoutMS` of the last change
-       * event.
-       *
-       * Note that if a change stream is consistently timing out when watching a collection, database or
-       * client that is being changed, then this may be due to the server timing out before it can finish
-       * processing the existing oplog. To address this, restart the change stream with a higher
-       * `timeoutMS`.
-       *
-       * If the change stream times out the initial aggregate operation to establish the change stream on
-       * the server, then the client will close the change stream. If the getMore calls to the server
-       * time out, then the change stream will be left open, but will throw a MongoOperationTimeoutError
-       * when in iterator mode and emit an error event that returns a MongoOperationTimeoutError in
-       * emitter mode.
-       *
-       * To determine whether or not the change stream is still open following a timeout, check the
-       * {@link ChangeStream.closed} getter.
-       *
-       * @example
-       * In iterator mode, if a next() call throws a timeout error, it will attempt to resume the change stream.
-       * The next call can just be retried after this succeeds.
-       * ```ts
-       * const changeStream = collection.watch([], { timeoutMS: 100 });
-       * try {
-       *     await changeStream.next();
-       * } catch (e) {
-       *     if (e instanceof MongoOperationTimeoutError && !changeStream.closed) {
-       *       await changeStream.next();
-       *     }
-       *     throw e;
-       * }
-       * ```
-       *
-       * @example
-       * In emitter mode, if the change stream goes `timeoutMS` without emitting a change event, it will
-       * emit an error event that returns a MongoOperationTimeoutError, but will not close the change
-       * stream unless the resume attempt fails. There is no need to re-establish change listeners as
-       * this will automatically continue emitting change events once the resume attempt completes.
-       *
-       * ```ts
-       * const changeStream = collection.watch([], { timeoutMS: 100 });
-       * changeStream.on('change', console.log);
-       * changeStream.on('error', e => {
-       *     if (e instanceof MongoOperationTimeoutError && !changeStream.closed) {
-       *         // do nothing
-       *     } else {
-       *         changeStream.close();
-       *     }
-       * });
-       * ```
        * @param pipeline - An array of {@link https://www.mongodb.com/docs/manual/reference/operator/aggregation-pipeline/|aggregation pipeline stages} through which to pass change stream documents. This allows for filtering (using $match) and manipulating the change stream documents.
        * @param options - Optional settings for the command
        * @typeParam TSchema - Type of the data being detected by the change stream
@@ -80191,7 +80637,6 @@ var require_change_stream = __commonJS({
     var mongo_client_1 = require_mongo_client();
     var mongo_types_1 = require_mongo_types();
     var server_selection_1 = require_server_selection();
-    var timeout_1 = require_timeout();
     var utils_1 = require_utils3();
     var CHANGE_DOMAIN_TYPES = {
       COLLECTION: Symbol("Collection"),
@@ -80246,17 +80691,15 @@ var require_change_stream = __commonJS({
         super();
         this.pipeline = pipeline;
         this.options = { ...options };
-        let serverSelectionTimeoutMS;
+        this.options.timeoutMS = void 0;
+        this.options.timeoutMode = void 0;
         delete this.options.writeConcern;
         if (parent instanceof collection_1.Collection) {
           this.type = CHANGE_DOMAIN_TYPES.COLLECTION;
-          serverSelectionTimeoutMS = parent.s.db.client.options.serverSelectionTimeoutMS;
         } else if (parent instanceof db_1.Db) {
           this.type = CHANGE_DOMAIN_TYPES.DATABASE;
-          serverSelectionTimeoutMS = parent.client.options.serverSelectionTimeoutMS;
         } else if (parent instanceof mongo_client_1.MongoClient) {
           this.type = CHANGE_DOMAIN_TYPES.CLUSTER;
-          serverSelectionTimeoutMS = parent.options.serverSelectionTimeoutMS;
         } else {
           throw new error_1.MongoChangeStreamError("Parent provided to ChangeStream constructor must be an instance of Collection, Db, or MongoClient");
         }
@@ -80279,12 +80722,6 @@ var require_change_stream = __commonJS({
             this.cursorStream?.removeAllListeners("data");
           }
         });
-        if (this.options.timeoutMS != null) {
-          this.timeoutContext = new timeout_1.CSOTTimeoutContext({
-            timeoutMS: this.options.timeoutMS,
-            serverSelectionTimeoutMS
-          });
-        }
       }
       /** The cached resume token that is used to resume after the most recently returned change. */
       get resumeToken() {
@@ -80628,9 +81065,7 @@ var require_download = __commonJS({
     exports2.GridFSBucketReadStream = void 0;
     var stream_1 = require("stream");
     var bson_1 = require_bson2();
-    var abstract_cursor_1 = require_abstract_cursor();
     var error_1 = require_error3();
-    var timeout_1 = require_timeout();
     var GridFSBucketReadStream = class extends stream_1.Readable {
       static {
         this.FILE = "file";
@@ -80659,8 +81094,7 @@ var require_download = __commonJS({
             end: 0,
             ...options
           },
-          readPreference,
-          timeoutContext: options?.timeoutMS != null ? new timeout_1.CSOTTimeoutContext({ timeoutMS: options.timeoutMS, serverSelectionTimeoutMS: 0 }) : void 0
+          readPreference
         };
       }
       /**
@@ -80792,7 +81226,7 @@ var require_download = __commonJS({
         if (stream.destroyed)
           return;
         if (!doc) {
-          const identifier = stream.s.filter._id ? stream.s.filter._id.toString() : stream.s.filter.filename;
+          const identifier = stream.s.filter._id != null ? stream.s.filter._id.$eq : stream.s.filter.filename;
           const errmsg = `FileNotFound: file ${identifier} was not found`;
           const err = new error_1.MongoRuntimeError(errmsg);
           err.code = "ENOENT";
@@ -80811,7 +81245,7 @@ var require_download = __commonJS({
         } catch (error) {
           return stream.destroy(error);
         }
-        const filter = { files_id: doc._id };
+        const filter = { files_id: { $eq: doc._id } };
         if (stream.s.options && stream.s.options.start != null) {
           const skip = Math.floor(stream.s.options.start / doc.chunkSize);
           if (skip > 0) {
@@ -80825,7 +81259,6 @@ var require_download = __commonJS({
           return stream.destroy(error);
         }
         stream.s.cursor = stream.s.chunks.find(filter, {
-          timeoutMode: stream.s.options.timeoutMS != null ? abstract_cursor_1.CursorTimeoutMode.LIFETIME : void 0,
           timeoutMS: remainingTimeMS2
         }).sort({ n: 1 });
         if (stream.s.readPreference) {
@@ -80909,11 +81342,11 @@ var require_upload = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.GridFSBucketWriteStream = void 0;
+    exports2.checkChunksIndex = checkChunksIndex;
+    exports2.checkIndexes = checkIndexes;
     var stream_1 = require("stream");
     var bson_1 = require_bson2();
-    var abstract_cursor_1 = require_abstract_cursor();
     var error_1 = require_error3();
-    var timeout_1 = require_timeout();
     var utils_1 = require_utils3();
     var write_concern_1 = require_write_concern();
     var GridFSBucketWriteStream = class extends stream_1.Writable {
@@ -80946,11 +81379,6 @@ var require_upload = __commonJS({
           errored: false,
           aborted: false
         };
-        if (options.timeoutMS != null)
-          this.timeoutContext = new timeout_1.CSOTTimeoutContext({
-            timeoutMS: options.timeoutMS,
-            serverSelectionTimeoutMS: (0, utils_1.resolveTimeoutOptions)(this.bucket.s.db.client, {}).serverSelectionTimeoutMS
-          });
       }
       /**
        * @internal
@@ -81007,7 +81435,7 @@ var require_upload = __commonJS({
         }
         this.state.aborted = true;
         const remainingTimeMS = this.timeoutContext?.getRemainingTimeMSOrThrow(`Upload timed out after ${this.timeoutContext?.timeoutMS}ms`);
-        await this.chunks.deleteMany({ files_id: this.id }, { timeoutMS: remainingTimeMS });
+        await this.chunks.deleteMany({ files_id: { $eq: this.id } }, { timeoutMS: remainingTimeMS });
       }
     };
     exports2.GridFSBucketWriteStream = GridFSBucketWriteStream;
@@ -81034,11 +81462,10 @@ var require_upload = __commonJS({
       let indexes;
       try {
         indexes = await stream.chunks.listIndexes({
-          timeoutMode: remainingTimeMS != null ? abstract_cursor_1.CursorTimeoutMode.LIFETIME : void 0,
           timeoutMS: remainingTimeMS
         }).toArray();
       } catch (error) {
-        if (error instanceof error_1.MongoError && error.code === error_1.MONGODB_ERROR_CODES.NamespaceNotFound) {
+        if (error instanceof error_1.MongoError && (0, error_1.isNamespaceNotFoundError)(error)) {
           indexes = [];
         } else {
           throw error;
@@ -81053,12 +81480,7 @@ var require_upload = __commonJS({
       });
       if (!hasChunksIndex) {
         remainingTimeMS = stream.timeoutContext?.getRemainingTimeMSOrThrow(`Upload timed out after ${stream.timeoutContext?.timeoutMS}ms`);
-        await stream.chunks.createIndex(index, {
-          ...stream.writeConcern,
-          background: true,
-          unique: true,
-          timeoutMS: remainingTimeMS
-        });
+        await stream.chunks.createIndex(index, { unique: true }, { timeoutMS: remainingTimeMS });
       }
     }
     function checkDone(stream, callback) {
@@ -81098,13 +81520,12 @@ var require_upload = __commonJS({
       let indexes;
       remainingTimeMS = stream.timeoutContext?.getRemainingTimeMSOrThrow(`Upload timed out after ${stream.timeoutContext?.timeoutMS}ms`);
       const listIndexesOptions = {
-        timeoutMode: remainingTimeMS != null ? abstract_cursor_1.CursorTimeoutMode.LIFETIME : void 0,
         timeoutMS: remainingTimeMS
       };
       try {
         indexes = await stream.files.listIndexes(listIndexesOptions).toArray();
       } catch (error) {
-        if (error instanceof error_1.MongoError && error.code === error_1.MONGODB_ERROR_CODES.NamespaceNotFound) {
+        if (error instanceof error_1.MongoError && (0, error_1.isNamespaceNotFoundError)(error)) {
           indexes = [];
         } else {
           throw error;
@@ -81119,7 +81540,7 @@ var require_upload = __commonJS({
       });
       if (!hasFileIndex) {
         remainingTimeMS = stream.timeoutContext?.getRemainingTimeMSOrThrow(`Upload timed out after ${stream.timeoutContext?.timeoutMS}ms`);
-        await stream.files.createIndex(index, { background: false, timeoutMS: remainingTimeMS });
+        await stream.files.createIndex(index, {}, { timeoutMS: remainingTimeMS });
       }
       await checkChunksIndex(stream);
     }
@@ -81285,7 +81706,7 @@ var require_gridfs = __commonJS({
       }
       /** Returns a readable stream (GridFSBucketReadStream) for streaming file data from GridFS. */
       openDownloadStream(id, options) {
-        return new download_1.GridFSBucketReadStream(this.s._chunksCollection, this.s._filesCollection, this.s.options.readPreference, { _id: id }, { timeoutMS: this.s.options.timeoutMS, ...options });
+        return new download_1.GridFSBucketReadStream(this.s._chunksCollection, this.s._filesCollection, this.s.options.readPreference, { _id: { $eq: id } }, { timeoutMS: this.s.options.timeoutMS, ...options });
       }
       /**
        * Deletes a file with the given id
@@ -81301,11 +81722,11 @@ var require_gridfs = __commonJS({
             serverSelectionTimeoutMS: this.s.db.client.s.options.serverSelectionTimeoutMS
           });
         }
-        const { deletedCount } = await this.s._filesCollection.deleteOne({ _id: id }, { timeoutMS: timeoutContext?.remainingTimeMS });
+        const { deletedCount } = await this.s._filesCollection.deleteOne({ _id: { $eq: id } }, { timeoutMS: timeoutContext?.remainingTimeMS });
         const remainingTimeMS = timeoutContext?.remainingTimeMS;
         if (remainingTimeMS != null && remainingTimeMS <= 0)
           throw new error_1.MongoOperationTimeoutError(`Timed out after ${timeoutMS}ms`);
-        await this.s._chunksCollection.deleteMany({ files_id: id }, { timeoutMS: remainingTimeMS });
+        await this.s._chunksCollection.deleteMany({ files_id: { $eq: id } }, { timeoutMS: remainingTimeMS });
         if (deletedCount === 0) {
           throw new error_1.MongoRuntimeError(`File not found for id ${id}`);
         }
@@ -81341,7 +81762,7 @@ var require_gridfs = __commonJS({
        * @param filename - new name for the file
        */
       async rename(id, filename, options) {
-        const filter = { _id: id };
+        const filter = { _id: { $eq: id } };
         const update = { $set: { filename } };
         const { matchedCount } = await this.s._filesCollection.updateOne(filter, update, options);
         if (matchedCount === 0) {
@@ -85891,6 +86312,7 @@ function registerProcess(opts) {
     label: cleanLabel,
     provider: opts.provider,
     model: opts.model,
+    targetId: opts.targetId,
     startedAtMs: Date.now(),
     startedAt: (/* @__PURE__ */ new Date()).toISOString(),
     abortController: controller,
@@ -85910,6 +86332,7 @@ function listActiveProcesses() {
     label: p.label,
     provider: p.provider,
     model: p.model,
+    targetId: p.targetId,
     startedAt: p.startedAt,
     elapsedMs: Math.max(0, now - p.startedAtMs)
   }));
@@ -86647,7 +87070,8 @@ async function chatRoutes(fastify2) {
         kind: "chat",
         label: latestUserMsg?.content || "Chat request",
         provider,
-        model
+        model,
+        targetId: conversationId
       });
       const assistantMessageId = (0, import_crypto3.randomUUID)();
       let fullAssistantResponse = "";

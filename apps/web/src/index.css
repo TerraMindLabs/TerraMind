@@ -1944,6 +1944,19 @@ textarea:focus, textarea:focus-visible {
   animation: tm-auto-float 2.2s ease-in-out infinite;
 }
 
+@keyframes tm-bar-pulse {
+  0%, 100% {
+    opacity: 0.75;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.tm-progress-pulse {
+  animation: tm-bar-pulse 1.4s ease-in-out infinite;
+}
+
 .rail-icon-btn:hover {
   color: var(--text);
   background: var(--hover);

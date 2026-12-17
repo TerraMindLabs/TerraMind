@@ -41,6 +41,7 @@ interface AutopilotViewProps {
   model: string;
   workspaceId?: string;
   currentUser?: { id: string; username: string } | null;
+  externalRunId?: string | null;
   onClose: () => void;
   onOpenWorkspaceAudit: () => void;
   onWorkspaceUpdated: () => void;
@@ -111,6 +112,7 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
   model: initialModel,
   workspaceId,
   currentUser,
+  externalRunId,
   onClose,
   onOpenWorkspaceAudit,
   onWorkspaceUpdated
@@ -215,10 +217,15 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
     fetch('/api/autopilot/runs', { headers: currentUser?.id ? { 'x-user-id': currentUser.id } : {} })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d?.runs) setPastRuns(d.runs);
-        const savedId = sessionStorage.getItem('terramind_autopilot_run_id');
-        if (savedId) {
-          handleLoadPastRun(savedId);
+        if (d?.runs) {
+          setPastRuns(d.runs);
+          const savedId = sessionStorage.getItem('terramind_autopilot_run_id');
+          if (savedId) {
+            handleLoadPastRun(savedId);
+          } else {
+            const activeRun = (d.runs as AutopilotRun[]).find((r) => r.status === 'running');
+            if (activeRun) handleLoadPastRun(activeRun.id);
+          }
         }
       })
       .catch(() => {});
@@ -227,6 +234,12 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
       esRef.current?.close();
     };
   }, [currentUser?.id]);
+
+  useEffect(() => {
+    if (externalRunId && externalRunId !== runId) {
+      handleLoadPastRun(externalRunId);
+    }
+  }, [externalRunId]);
 
   const connectStream = (id: string) => {
     esRef.current?.close();
@@ -841,6 +854,53 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
       {/* Stage 3: Live Multi-Agent Execution Board */}
       {stage === 'execution' && (
         <div style={{ maxWidth: '980px', width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {/* Overall Pipeline Progress Bar */}
+          {tasks.length > 0 && (() => {
+            const total = tasks.length;
+            const doneCount = tasks.filter((t) => t.status === 'completed' || t.status === 'skipped').length;
+            const runningTask = tasks.find((t) => t.status === 'running');
+            const failedTask = tasks.find((t) => t.status === 'failed');
+            const pct = Math.min(100, Math.round(((doneCount + (runningTask ? 0.5 : 0)) / total) * 100));
+            const runningMeta = runningTask ? (AGENT_META[runningTask.agent_id] || AGENT_META['terraform-devops-expert']) : null;
+            return (
+              <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '8px', boxShadow: 'var(--mac-shadow-sm)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: '12.5px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span>{failedTask ? '⚠️ Pipeline Stopped / Failed' : runningMeta ? `⚡ Running: ${runningMeta.name}` : '✅ Pipeline Complete'}</span>
+                    <span style={{ fontSize: '11.5px', color: 'var(--muted)', fontWeight: 500 }}>
+                      ({doneCount}/{total} agents · {pct}%)
+                    </span>
+                  </div>
+                  {runningTask && runId && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await fetch(`/api/processes/${encodeURIComponent(runId)}/stop`, { method: 'POST' });
+                        } catch {}
+                      }}
+                      style={{ padding: '4px 10px', borderRadius: '6px', border: '1px solid rgba(239,68,68,0.4)', background: 'rgba(239,68,68,0.12)', color: '#ef4444', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      ⏹ Stop Run
+                    </button>
+                  )}
+                </div>
+                <div style={{ width: '100%', height: '7px', borderRadius: '999px', background: 'var(--border)', overflow: 'hidden' }}>
+                  <div
+                    className={runningTask ? 'tm-progress-pulse' : undefined}
+                    style={{
+                      width: `${pct}%`,
+                      height: '100%',
+                      borderRadius: '999px',
+                      background: failedTask ? '#ef4444' : 'linear-gradient(90deg, #10b981, #007aff)',
+                      transition: 'width 0.45s ease'
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })()}
+
           {/* 4-Agent Pipeline Cards */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
             {tasks.map((task) => {
@@ -869,6 +929,35 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
                     <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '5px', background: st.bg, color: st.color }}>
                       {st.label}
                     </span>
+                  </div>
+
+                  {/* Per-Agent Progress Bar */}
+                  <div style={{ width: '100%', height: '4px', borderRadius: '999px', background: 'var(--border)', overflow: 'hidden' }}>
+                    <div
+                      className={task.status === 'running' ? 'tm-progress-pulse' : undefined}
+                      style={{
+                        width:
+                          task.status === 'completed' || task.status === 'failed'
+                            ? '100%'
+                            : task.status === 'running'
+                            ? '65%'
+                            : task.status === 'skipped'
+                            ? '100%'
+                            : '0%',
+                        height: '100%',
+                        borderRadius: '999px',
+                        background:
+                          task.status === 'completed'
+                            ? '#10b981'
+                            : task.status === 'failed'
+                            ? '#ef4444'
+                            : task.status === 'skipped'
+                            ? 'var(--muted)'
+                            : 'linear-gradient(90deg, #007aff, #10b981)',
+                        opacity: task.status === 'skipped' ? 0.35 : 1,
+                        transition: 'width 0.4s ease'
+                      }}
+                    />
                   </div>
 
                   <div style={{ fontSize: '12px', color: 'var(--text)' }}>{task.title}</div>
