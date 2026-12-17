@@ -62,9 +62,14 @@ describe('Autopilot Orchestrator & State Machine Tests', () => {
     const vpcOnly = detectCloudAndK8s('Create an AWS 3-tier VPC and S3 bucket');
     assert.equal(vpcOnly.cloudProvider, 'aws');
     assert.equal(vpcOnly.usesKubernetes, false);
+    assert.equal(vpcOnly.usesCicd, false);
+
+    const withCicd = detectCloudAndK8s('Deploy AWS EKS with GitHub Actions CI/CD pipeline');
+    assert.equal(withCicd.usesKubernetes, true);
+    assert.equal(withCicd.usesCicd, true);
   });
 
-  test('3. buildExecutionPlan merges skipped defaults and auto-skips K8s when not needed', () => {
+  test('3. buildExecutionPlan merges skipped defaults and auto-skips K8s & CI/CD when not needed', () => {
     const runId = `ap-test-${randomUUID().slice(0, 6)}`;
     const questions = buildFallbackQuestions('Create an AWS 3-tier VPC and S3 bucket');
     createAutopilotRun({
@@ -79,14 +84,17 @@ describe('Autopilot Orchestrator & State Machine Tests', () => {
     assert.equal(plan.tasks[0].agent_id, 'terraform-devops-expert');
     assert.equal(plan.tasks[2].agent_id, 'k8s-gitops-engineer');
     assert.equal(plan.tasks[2].status, 'skipped');
+    assert.equal(plan.tasks[3].agent_id, 'cicd-pipeline-engineer');
+    assert.equal(plan.tasks[3].status, 'skipped');
     assert.equal(plan.manifest.selectedOptions.state_structure, 'modular_remote');
 
     const runId2 = `ap-skip1-${randomUUID().slice(0, 6)}`;
+    const questionsWithCicd = buildFallbackQuestions('Create an AWS 3-tier VPC with GitHub Actions pipeline');
     createAutopilotRun({
       id: runId2,
-      prompt: 'Create an AWS 3-tier VPC',
+      prompt: 'Create an AWS 3-tier VPC with GitHub Actions pipeline',
       status: 'questions_ready',
-      questionsJson: JSON.stringify(questions)
+      questionsJson: JSON.stringify(questionsWithCicd)
     });
     const plan2 = buildExecutionPlan(runId2, { answers: { cicd_strategy: '__skip__' } });
     assert.equal(plan2.tasks[3].agent_id, 'cicd-pipeline-engineer');

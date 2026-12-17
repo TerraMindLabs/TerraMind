@@ -408,6 +408,7 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
           {stage !== 'intake' && (
             <button
               type="button"
+              className="tm-btn-filled-accent"
               onClick={() => {
                 esRef.current?.close();
                 sessionStorage.removeItem('terramind_autopilot_run_id');
@@ -416,17 +417,16 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
                 setTasks([]);
                 setRun(null);
               }}
-              style={{ padding: '7px 12px', borderRadius: '7px', border: '1px solid var(--border)', background: 'var(--side)', color: 'var(--text)', fontSize: '12.5px', cursor: 'pointer' }}
             >
               + New Autopilot Run
             </button>
           )}
           <button
             type="button"
+            className="tm-btn-filled-neutral"
             onClick={onClose}
-            style={{ padding: '7px 12px', borderRadius: '7px', border: '1px solid var(--border)', background: 'var(--side)', color: 'var(--text)', fontSize: '12.5px', cursor: 'pointer' }}
           >
-            Back to Chat
+            ← Back to Chat
           </button>
         </div>
       </div>
@@ -969,24 +969,38 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
                           ? f.slice(manifest.projectFolder.length + 1)
                           : f;
                         return (
-                        <div key={f} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', padding: '3px 6px', borderRadius: '5px', background: 'var(--bg)', border: '1px solid var(--border)' }}>
-                          <span title={f} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>📄 {displayName}</span>
-                          <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
+                        <div key={f} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', padding: '4px 7px', borderRadius: '6px', background: 'var(--bg)', border: '1px solid var(--border)' }}>
+                          <span title={f} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, color: 'var(--muted)' }}>
+                              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                              <polyline points="14 2 14 8 20 8" />
+                            </svg>
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayName}</span>
+                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
                             <button
                               type="button"
                               title={`View ${f}`}
                               onClick={() => handleViewArtifact(f)}
-                              style={{ background: 'none', border: 'none', color: '#3b82f6', cursor: 'pointer', fontSize: '11px', padding: '0 4px' }}
+                              style={{ background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer', fontSize: '11px', padding: '1px 3px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
                             >
-                              👁️ View
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                                <circle cx="12" cy="12" r="3" />
+                              </svg>
+                              <span>View</span>
                             </button>
                             <a
                               href={`/api/workspace/download?filename=${encodeURIComponent(f)}`}
                               download
                               title={`Download ${f}`}
-                              style={{ color: '#10b981', textDecoration: 'none', fontSize: '11px', padding: '0 4px' }}
+                              style={{ color: 'var(--muted)', textDecoration: 'none', padding: '1px 3px', display: 'inline-flex', alignItems: 'center' }}
                             >
-                              ⬇️
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                <polyline points="7 10 12 15 17 10" />
+                                <line x1="12" y1="15" x2="12" y2="3" />
+                              </svg>
                             </a>
                           </div>
                         </div>

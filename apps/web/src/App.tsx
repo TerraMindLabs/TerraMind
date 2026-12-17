@@ -868,6 +868,16 @@ function App() {
                 setRailTab('chats');
               }
             }}
+            onOpenRunById={(id) => {
+              sessionStorage.setItem('terramind_autopilot_run_id', id);
+              setSelectedAutopilotRunId(id);
+              setRailTab('autopilot');
+            }}
+            onShowFiles={() => {
+              refreshWorkspaceFiles();
+              setRailTab('projects');
+              setSidebarOpen(true);
+            }}
           />
         )}
         {railTab !== 'settings' && railTab !== 'autopilot' && railTab !== 'processes' && (

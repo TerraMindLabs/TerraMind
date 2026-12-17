@@ -88838,10 +88838,11 @@ function detectCloudAndK8s(prompt) {
     region = "us-central1";
   }
   const usesKubernetes = /\b(k8s|kubernetes|eks|aks|gke|oke|helm|argocd|gitops|pod|container)\b/.test(lower);
-  return { cloudProvider, region, usesKubernetes };
+  const usesCicd = /\b(ci\/cd|cicd|pipeline|github actions?|gitlab|jenkins|azure devops|workflow|deploy(ment)?|release|atlantis|gitops)\b/.test(lower);
+  return { cloudProvider, region, usesKubernetes, usesCicd };
 }
 function buildFallbackQuestions(prompt) {
-  const { usesKubernetes } = detectCloudAndK8s(prompt);
+  const { usesKubernetes, usesCicd } = detectCloudAndK8s(prompt);
   const questions = [
     {
       id: "state_structure",
@@ -88874,8 +88875,10 @@ function buildFallbackQuestions(prompt) {
         { id: "spot_aggressive", label: "Spot / Preemptible Mix", description: "Use Spot/Preemptible capacity for stateless workloads (up to 70% off)" },
         { id: "ha_on_demand", label: "High-Availability On-Demand", description: "Multi-AZ On-Demand instances prioritizing maximum uptime" }
       ]
-    },
-    {
+    }
+  ];
+  if (usesCicd) {
+    questions.push({
       id: "cicd_strategy",
       category: "CI/CD & GitOps",
       question: "Which CI/CD deployment workflow should be scaffolded?",
@@ -88884,8 +88887,8 @@ function buildFallbackQuestions(prompt) {
         { id: "gha_oidc", label: "GitHub Actions + OIDC", description: "Keyless OIDC auth, Trivy scan, PR plan comments, gated prod apply" },
         { id: "gitlab_ci", label: "GitLab CI Multi-Stage", description: "Validate, Trivy SAST, speculative plan, and manual prod gate" }
       ]
-    }
-  ];
+    });
+  }
   if (usesKubernetes) {
     questions.push({
       id: "k8s_packaging",
@@ -88930,7 +88933,7 @@ function parseQuestionsJson(raw, prompt) {
   }
   return buildFallbackQuestions(prompt);
 }
-async function invokeLlmOnce(systemPrompt, userPrompt, aiConfig) {
+async function invokeLlmOnce(systemPrompt, userPrompt, aiConfig, signal) {
   const settings = getAllSettings();
   const preferredProvider = aiConfig?.provider || settings["default_provider"] || "cloud";
   const geminiKey = settings["gemini_api_key"] || process.env.GEMINI_API_KEY;
@@ -88942,11 +88945,14 @@ async function invokeLlmOnce(systemPrompt, userPrompt, aiConfig) {
       const fallbacks = Array.from(/* @__PURE__ */ new Set([model, "gemini-flash-latest", "gemini-2.5-flash"]));
       for (const m of fallbacks) {
         try {
+          const timeoutSig = AbortSignal.timeout(35e3);
+          const reqSignal = signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig;
           const resp = await fetch(
             `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${geminiKey}`,
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
+              signal: reqSignal,
               body: JSON.stringify({
                 systemInstruction: { parts: [{ text: systemPrompt }] },
                 contents: [{ role: "user", parts: [{ text: userPrompt }] }]
@@ -88958,13 +88964,15 @@ async function invokeLlmOnce(systemPrompt, userPrompt, aiConfig) {
             const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
             if (text) return text;
           }
-        } catch {
+        } catch (err) {
+          if (signal?.aborted) throw err;
         }
       }
     } else if (model.startsWith("claude") && anthropicKey) {
       const resp = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-api-key": anthropicKey, "anthropic-version": "2023-06-01" },
+        signal,
         body: JSON.stringify({ model, max_tokens: 4096, system: systemPrompt, messages: [{ role: "user", content: userPrompt }] })
       });
       if (resp.ok) {
@@ -88975,6 +88983,7 @@ async function invokeLlmOnce(systemPrompt, userPrompt, aiConfig) {
       const resp = await fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${openaiKey}` },
+        signal,
         body: JSON.stringify({
           model: model.startsWith("gpt") ? model : "gpt-4o-mini",
           messages: [
@@ -88993,23 +89002,60 @@ async function invokeLlmOnce(systemPrompt, userPrompt, aiConfig) {
   if (await isOllamaRunning()) {
     const baseUrl = getOllamaBaseUrl();
     const ollamaModel = aiConfig?.model || settings["default_model"] || "qwen2.5-coder:3b";
-    const resp = await fetch(`${baseUrl}/api/chat`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: ollamaModel,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt }
-        ],
-        keep_alive: "30m",
-        options: { num_ctx: 6144, num_predict: 3072, temperature: 0.2 },
-        stream: false
-      })
-    });
-    if (resp.ok) {
-      const data = await resp.json();
-      return data?.message?.content || "";
+    try {
+      const resp = await fetch(`${baseUrl}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal,
+        body: JSON.stringify({
+          model: ollamaModel,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt }
+          ],
+          keep_alive: "30m",
+          options: { num_ctx: 6144, num_predict: 3072, temperature: 0.2 },
+          stream: true
+        })
+      });
+      if (!resp.ok) {
+        const errText = await resp.text().catch(() => "");
+        throw new Error(`Ollama returned HTTP ${resp.status}${errText ? `: ${errText.slice(0, 200)}` : ""}`);
+      }
+      if (!resp.body) {
+        const data = await resp.json();
+        return data?.message?.content || "";
+      }
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let fullText = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          try {
+            const parsed = JSON.parse(line);
+            if (parsed?.message?.content) fullText += parsed.message.content;
+          } catch {
+          }
+        }
+      }
+      if (buffer.trim()) {
+        try {
+          const parsed = JSON.parse(buffer);
+          if (parsed?.message?.content) fullText += parsed.message.content;
+        } catch {
+        }
+      }
+      return fullText;
+    } catch (err) {
+      const causeMsg = err?.cause?.message || err?.cause?.code || "";
+      throw new Error(`Ollama request failed (${ollamaModel}): ${err?.message || "fetch failed"}${causeMsg ? ` [${causeMsg}]` : ""}`);
     }
   }
   throw new Error("No active AI provider available (configure a Cloud API key or start local Ollama).");
@@ -89060,7 +89106,11 @@ function extractCodeBlocks(markdown) {
   return files;
 }
 async function generateBestPracticeQuestions(prompt, aiConfig) {
-  const sys = 'You are a Principal IaC & DevOps Architect for TerraMind (Terraform/OpenTofu, FinOps, Kubernetes, CI/CD). Return ONLY a strict JSON array (no prose) of 4 to 5 Infrastructure-as-Code & DevOps architecture decision questions tailored to provisioning this workload via Terraform/OpenTofu, FinOps, and CI/CD. REQUIRED CATEGORIES: "Terraform Layout & State", "Network & IAM Security", "FinOps & Cost Tier", "CI/CD Pipeline" (and "Kubernetes / Containers" only if containers/K8s are needed). FORBIDDEN: NEVER suggest manual cloud portal clicks, manual az/aws CLI uploads, or frontend image/asset optimization. All infrastructure MUST be provisioned via Terraform/OpenTofu IaC and automated CI/CD. Each item: {"id":"snake_case","category":"Short Category","question":"...","recommendedOptionId":"opt_id","options":[{"id":"opt_id","label":"Short Label","description":"1-line IaC tradeoff"}]}.';
+  const { usesKubernetes, usesCicd } = detectCloudAndK8s(prompt);
+  const requiredCats = ['"Terraform Layout & State"', '"Network & IAM Security"', '"FinOps & Cost Tier"'];
+  if (usesCicd) requiredCats.push('"CI/CD Pipeline"');
+  if (usesKubernetes) requiredCats.push('"Kubernetes / Containers"');
+  const sys = `You are a Principal IaC & DevOps Architect for TerraMind (Terraform/OpenTofu, FinOps, Kubernetes, CI/CD). Return ONLY a strict JSON array (no prose) of ${requiredCats.length} Infrastructure-as-Code decision questions tailored to this exact request. REQUIRED CATEGORIES: ${requiredCats.join(", ")}. ONLY include CI/CD or Kubernetes questions if explicitly listed in REQUIRED CATEGORIES; do NOT waste questions on CI/CD or Kubernetes for Terraform-only module requests. FORBIDDEN: NEVER suggest manual cloud portal clicks, manual az/aws CLI uploads, or frontend image/asset optimization. Each item: {"id":"snake_case","category":"Short Category","question":"...","recommendedOptionId":"opt_id","options":[{"id":"opt_id","label":"Short Label","description":"1-line IaC tradeoff"}]}.`;
   try {
     const raw = await invokeLlmOnce(sys, `Infrastructure request: ${prompt}`, aiConfig);
     return parseQuestionsJson(raw, prompt);
@@ -89173,7 +89223,7 @@ function buildExecutionPlan(runId, options) {
       agentId: "cicd-pipeline-engineer",
       stepOrder: 4,
       title: "CI/CD Pipeline & Security Gate Workflow",
-      status: skippedDomains.has("cicd-pipeline-engineer") ? "skipped" : "pending"
+      status: detected.usesCicd && !skippedDomains.has("cicd-pipeline-engineer") ? "pending" : "skipped"
     }
   ];
   const tasks = taskDefs.map(
@@ -89238,13 +89288,13 @@ Build the complete Terraform configuration for: "${run.prompt}".
 Target folder: ${tfDir}/ (put exact path on line 1 of each separate code block).
 Selected architecture decisions: ${JSON.stringify(manifest.selectedOptions)}.
 You MUST output 4 separate code blocks: # ${tfDir}/providers.tf, # ${tfDir}/variables.tf, # ${tfDir}/main.tf (with real resource blocks!), and # ${tfDir}/outputs.tf.`;
-          const llmOut = await invokeLlmOnce(sysPrompt, userPrompt, aiConfig);
+          const llmOut = await invokeLlmOnce(sysPrompt, userPrompt, aiConfig, proc.signal);
           let blocks = extractCodeBlocks(llmOut);
           const hasResources = blocks.some((b) => b.content.includes('resource "') || b.content.includes('module "'));
           if (!hasResources) {
             logTask(task.id, task.agent_id, "No resource blocks detected yet \u2014 requesting main.tf, variables.tf, and outputs.tf...");
             const followUp = `You only output providers/boilerplate without actual infrastructure resources. Immediately output separate complete code blocks for # ${tfDir}/variables.tf, # ${tfDir}/main.tf (with real Terraform resource blocks for "${run.prompt}"), and # ${tfDir}/outputs.tf.`;
-            const followOut = await invokeLlmOnce(sysPrompt, followUp, aiConfig);
+            const followOut = await invokeLlmOnce(sysPrompt, followUp, aiConfig, proc.signal);
             const extraBlocks = extractCodeBlocks(followOut);
             for (const eb of extraBlocks) {
               if (!blocks.some((b) => b.filename === eb.filename)) {
@@ -89271,7 +89321,8 @@ You MUST output 4 separate code blocks: # ${tfDir}/providers.tf, # ${tfDir}/vari
 \`\`\`json
 ${JSON.stringify(verifyRes.validate.diagnostics)}
 \`\`\``,
-              aiConfig
+              aiConfig,
+              proc.signal
             );
             const fixBlocks = extractCodeBlocks(fixOut);
             for (const fb of fixBlocks) {
@@ -89296,7 +89347,7 @@ ${JSON.stringify(verifyRes.validate.diagnostics)}
 Current files: ${manifest.filesCreated.join(", ")}. Current est: ${manifest.costSummary || "N/A"}.
 Selected FinOps preference: ${manifest.selectedOptions.finops_controls || "graviton_rightsized"}.
 Provide a concise monthly cost comparison and rightsizing report.`;
-          const finopsOut = await invokeLlmOnce(sysPrompt, userPrompt, aiConfig);
+          const finopsOut = await invokeLlmOnce(sysPrompt, userPrompt, aiConfig, proc.signal);
           const reportPath = normalizeAutopilotFilename("FINOPS_REPORT.md", "finops", manifest.projectFolder);
           const reportRes = await writeWorkspaceFile(reportPath, finopsOut, { skipVerify: true });
           artifacts.push(reportRes.relPath);
@@ -89309,7 +89360,7 @@ Provide a concise monthly cost comparison and rightsizing report.`;
           const userPrompt = `Generate production Kubernetes / Helm manifests for: "${run.prompt}".
 Handoff context: cloud=${manifest.cloudProvider}, region=${manifest.region}, existing files=${manifest.filesCreated.join(", ")}.
 Put exact path on line 1 of each YAML block under ${manifest.projectFolder}/k8s/ (e.g. # ${manifest.projectFolder}/k8s/deployment.yaml).`;
-          const k8sOut = await invokeLlmOnce(sysPrompt, userPrompt, aiConfig);
+          const k8sOut = await invokeLlmOnce(sysPrompt, userPrompt, aiConfig, proc.signal);
           const blocks = extractCodeBlocks(k8sOut);
           for (const b of blocks) {
             const targetPath = normalizeAutopilotFilename(b.filename, "k8s", manifest.projectFolder);
@@ -89326,7 +89377,7 @@ Put exact path on line 1 of each YAML block under ${manifest.projectFolder}/k8s/
           const userPrompt = `Generate a complete CI/CD pipeline for: "${run.prompt}".
 Handoff context: cloud=${manifest.cloudProvider}, files=${manifest.filesCreated.join(", ")}.
 Put exact path on line 1 (e.g. # ${manifest.projectFolder}/CICD/pipeline.yml).`;
-          const cicdOut = await invokeLlmOnce(sysPrompt, userPrompt, aiConfig);
+          const cicdOut = await invokeLlmOnce(sysPrompt, userPrompt, aiConfig, proc.signal);
           const blocks = extractCodeBlocks(cicdOut);
           for (let idx = 0; idx < blocks.length; idx++) {
             const b = blocks[idx];
