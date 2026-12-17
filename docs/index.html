@@ -1,330 +1,192 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TerraMind — Self-Correcting AI Cloud &amp; DevOps Architect</title>
-  <meta name="description" content="TerraMind combines 4 specialized DevOps AI agents, Autopilot project orchestration, and deterministic CLI verification for Terraform, FinOps, Kubernetes, and CI/CD." />
-  <style>
-    :root {
-      --bg: #f5f5f7;
-      --card: #ffffff;
-      --side: rgba(255, 255, 255, 0.78);
-      --text: #1d1d1f;
-      --muted: #6e6e73;
-      --border: rgba(0, 0, 0, 0.09);
-      --accent: #007aff;
-      --accent-hover: #0062cc;
-      --green: #10b981;
-      --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.03);
-      --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.07), 0 2px 8px rgba(0, 0, 0, 0.04);
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>TerraMind — Self-Correcting AI Cloud &amp; DevOps Architect</title>
+<meta name="description" content="TerraMind combines 4 specialized DevOps AI agents, Autopilot project orchestration, and deterministic CLI verification for Terraform, FinOps, Kubernetes, and CI/CD." />
+<style>
+  :root {
+    --bg: #ffffff;
+    --alt: #f5f5f7;
+    --card: #fbfbfd;
+    --text: #1d1d1f;
+    --muted: #6e6e73;
+    --border: rgba(0,0,0,.1);
+    --accent: #0071e3;
+    --accent-hover: #0077ed;
+    --nav: rgba(255,255,255,.72);
+    --code: #1d1d1f;
+    --grad: linear-gradient(90deg, #0071e3 0%, #30d158 100%);
+    --glass: rgba(255,255,255,.42);
+    --glass-border: rgba(255,255,255,.7);
+    --glass-shadow: 0 8px 32px rgba(31,38,135,.14);
+    --orb1: #5ac8fa; --orb2: #30d158; --orb3: #af52de; --orb4: #0071e3;
+    --orb-op: .55;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #000; --alt: #111113; --card: #1c1c1e; --text: #f5f5f7; --muted: #a1a1a6;
+      --border: rgba(255,255,255,.14); --accent: #2997ff; --accent-hover: #4aa8ff;
+      --nav: rgba(22,22,23,.72); --code: #1c1c1e;
+      --glass: rgba(40,40,46,.42); --glass-border: rgba(255,255,255,.16); --glass-shadow: 0 8px 32px rgba(0,0,0,.45);
+      --orb-op: .4;
     }
+  }
+  :root[data-theme="dark"] {
+    --bg: #000; --alt: #111113; --card: #1c1c1e; --text: #f5f5f7; --muted: #a1a1a6;
+    --border: rgba(255,255,255,.14); --accent: #2997ff; --accent-hover: #4aa8ff;
+    --nav: rgba(22,22,23,.72); --code: #1c1c1e;
+    --glass: rgba(40,40,46,.42); --glass-border: rgba(255,255,255,.16); --glass-shadow: 0 8px 32px rgba(0,0,0,.45);
+    --orb-op: .4;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; scroll-padding-top: 60px; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Helvetica Neue", Arial, sans-serif;
+    line-height: 1.47; -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
 
-    @media (prefers-color-scheme: dark) {
-      :root:not([data-theme="light"]) {
-        --bg: #161618;
-        --card: #242426;
-        --side: rgba(28, 28, 30, 0.8);
-        --text: #f5f5f7;
-        --muted: #98989d;
-        --border: rgba(255, 255, 255, 0.1);
-        --accent: #0a84ff;
-        --accent-hover: #409cff;
-        --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
-        --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.45);
-      }
-    }
 
-    :root[data-theme="dark"] {
-      --bg: #161618;
-      --card: #242426;
-      --side: rgba(28, 28, 30, 0.8);
-      --text: #f5f5f7;
-      --muted: #98989d;
-      --border: rgba(255, 255, 255, 0.1);
-      --accent: #0a84ff;
-      --accent-hover: #409cff;
-      --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
-      --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.45);
-    }
+  /* Animated abstract background */
+  .bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: var(--bg); }
+  .bg-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .55; }
+  .orb { position: absolute; border-radius: 50%; filter: blur(80px); opacity: var(--orb-op); will-change: transform; }
+  .orb.o1 { width: 52vmax; height: 52vmax; background: var(--orb1); top: -18vmax; left: -12vmax; animation: drift1 26s ease-in-out infinite alternate; }
+  .orb.o2 { width: 44vmax; height: 44vmax; background: var(--orb2); top: 20vh; right: -16vmax; animation: drift2 32s ease-in-out infinite alternate; }
+  .orb.o3 { width: 48vmax; height: 48vmax; background: var(--orb3); bottom: -22vmax; left: 12vw; animation: drift3 29s ease-in-out infinite alternate; }
+  .orb.o4 { width: 34vmax; height: 34vmax; background: var(--orb4); top: 40vh; left: 30vw; animation: drift4 36s ease-in-out infinite alternate; }
+  @keyframes drift1 { to { transform: translate(24vmax, 16vmax) scale(1.15); } }
+  @keyframes drift2 { to { transform: translate(-26vmax, 14vmax) scale(.9); } }
+  @keyframes drift3 { to { transform: translate(18vmax, -20vmax) scale(1.2); } }
+  @keyframes drift4 { to { transform: translate(-20vmax, -12vmax) scale(1.1); } }
+  @media (prefers-reduced-motion: reduce) { .orb { animation: none; } .bg-video { display: none; } }
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+  /* Glass */
+  .glass, .dl-card, .feature-card, .chip {
+    background: var(--glass) !important;
+    backdrop-filter: blur(24px) saturate(180%); -webkit-backdrop-filter: blur(24px) saturate(180%);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow), inset 0 1px 0 rgba(255,255,255,.35);
+  }
+  .dl-card, .feature-card { transition: transform .25s ease, box-shadow .25s ease; }
+  .dl-card:hover, .feature-card:hover { transform: translateY(-4px); }
 
-    body {
-      background: var(--bg);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
-      line-height: 1.55;
-      -webkit-font-smoothing: antialiased;
-    }
+  /* Nav */
+  .nav {
+    position: sticky; top: 0; z-index: 20; height: 48px;
+    backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
+    background: var(--nav); border-bottom: 1px solid var(--border);
+  }
+  .nav-inner {
+    max-width: 980px; height: 100%; margin: 0 auto; padding: 0 22px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; color: var(--text); }
+  .brand:hover { text-decoration: none; }
+  .brand-dot {
+    width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg,#0071e3,#30d158);
+    display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 800;
+  }
+  .nav-links { display: flex; align-items: center; gap: 26px; font-size: 12px; }
+  .nav-links a { color: var(--muted); }
+  .nav-links a:hover { color: var(--text); text-decoration: none; }
+  .theme-btn {
+    background: none; border: 1px solid var(--border); color: var(--muted);
+    border-radius: 980px; padding: 3px 11px; font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .theme-btn:hover { color: var(--text); }
 
-    .nav {
-      position: sticky;
-      top: 0;
-      z-index: 20;
-      backdrop-filter: blur(20px) saturate(180%);
-      -webkit-backdrop-filter: blur(20px) saturate(180%);
-      background: var(--side);
-      border-bottom: 1px solid var(--border);
-    }
+  /* Hero */
+  .hero { text-align: center; padding: 96px 22px 72px; max-width: 980px; margin: 0 auto; }
+  .eyebrow { font-size: 19px; font-weight: 600; color: var(--muted); margin-bottom: 10px; }
+  h1 {
+    font-size: clamp(40px, 8vw, 84px); font-weight: 700; letter-spacing: -0.035em; line-height: 1.03;
+    margin: 0 auto 22px; max-width: 900px;
+  }
+  .grad { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .subtitle { font-size: clamp(17px, 2.2vw, 24px); line-height: 1.35; color: var(--muted); max-width: 720px; margin: 0 auto 34px; letter-spacing: -0.01em; }
+  .cta-row { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 12px 24px; border-radius: 980px; font-size: 17px; font-weight: 500;
+  }
+  .btn:hover { text-decoration: none; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn-ghost { color: var(--accent); }
+  .btn-ghost:hover { text-decoration: underline; }
 
-    .nav-inner {
-      max-width: 1080px;
-      margin: 0 auto;
-      padding: 14px 24px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-    }
+  /* Downloads */
+  .downloads { background: transparent; padding: 80px 22px; }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  h2 { font-size: clamp(30px, 5vw, 48px); font-weight: 700; letter-spacing: -0.03em; line-height: 1.08; text-align: center; margin-bottom: 14px; }
+  .lead { text-align: center; color: var(--muted); font-size: 19px; max-width: 640px; margin: 0 auto 48px; }
+  .download-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+  .dl-card {
+    border-radius: 28px; padding: 36px 32px;
+    display: flex; flex-direction: column; gap: 12px; text-align: center; align-items: center;
+    border: 1px solid var(--border);
+  }
+  .dl-icon { font-size: 52px; line-height: 1; }
+  .dl-title { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+  .dl-version { font-size: 13px; color: var(--muted); font-weight: 500; }
+  .dl-meta { font-size: 15px; color: var(--muted); max-width: 320px; flex: 1; }
+  .dl-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
+  .btn-secondary { border: 1px solid var(--accent); color: var(--accent); padding: 12px 22px; border-radius: 980px; font-size: 17px; font-weight: 500; }
+  .btn-secondary:hover { background: var(--accent); color: #fff; text-decoration: none; }
+  .release-note { text-align: center; font-size: 13px; color: var(--muted); margin-top: 26px; }
+  .release-note code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 700;
-      font-size: 16px;
-      letter-spacing: -0.02em;
-    }
+  /* Features */
+  .features { padding: 96px 22px 40px; }
+  .features-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; margin-top: 48px; }
+  .feature-card { border-radius: 28px; padding: 40px 36px; min-height: 280px; }
+  .feature-card.wide { grid-column: 1 / -1; }
+  .feature-icon { font-size: 36px; margin-bottom: 18px; }
+  .feature-card h3 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; margin-bottom: 12px; }
+  .feature-card p { font-size: 17px; color: var(--muted); line-height: 1.45; max-width: 520px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .88em; background: rgba(128,128,128,.14); padding: 2px 6px; border-radius: 6px; }
 
-    .brand-dot {
-      width: 28px;
-      height: 28px;
-      border-radius: 8px;
-      background: linear-gradient(135deg, #007aff, #10b981);
-      display: grid;
-      place-items: center;
-      color: #fff;
-      font-size: 14px;
-      font-weight: 800;
-    }
+  /* Agents strip */
+  .agents { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 28px; }
+  .chip { padding: 8px 16px; border-radius: 980px; font-size: 14px; font-weight: 500; }
 
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      font-size: 13px;
-    }
+  /* Install */
+  .install { padding: 80px 22px 96px; }
+  pre {
+    background: rgba(20,20,24,.78); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,.12); color: #f5f5f7; padding: 24px 28px; border-radius: 20px;
+    overflow-x: auto; font-size: 14px; line-height: 1.7; max-width: 720px; margin: 36px auto 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  .c { color: #86868b; }
 
-    .nav-links a {
-      color: var(--muted);
-      text-decoration: none;
-      font-weight: 500;
-    }
+  footer { background: var(--glass); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); text-align: center; padding: 28px 22px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); }
 
-    .nav-links a:hover { color: var(--text); }
-
-    .theme-btn {
-      padding: 6px 11px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--card);
-      color: var(--text);
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .container {
-      max-width: 1080px;
-      margin: 0 auto;
-      padding: 56px 24px 80px;
-    }
-
-    .hero {
-      text-align: center;
-      max-width: 760px;
-      margin: 0 auto 48px;
-    }
-
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 12px;
-      border-radius: 999px;
-      background: rgba(16, 185, 129, 0.12);
-      border: 1px solid rgba(16, 185, 129, 0.28);
-      color: var(--green);
-      font-size: 12px;
-      font-weight: 600;
-      margin-bottom: 18px;
-    }
-
-    h1 {
-      font-size: clamp(32px, 5vw, 50px);
-      font-weight: 800;
-      letter-spacing: -0.03em;
-      line-height: 1.1;
-      margin-bottom: 16px;
-    }
-
-    .subtitle {
-      font-size: 17px;
-      color: var(--muted);
-      max-width: 640px;
-      margin: 0 auto 30px;
-    }
-
-    .download-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-      gap: 16px;
-      max-width: 720px;
-      margin: 0 auto 14px;
-    }
-
-    .dl-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 20px;
-      text-align: left;
-      box-shadow: var(--shadow-md);
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      transition: transform 0.16s ease, border-color 0.16s ease;
-    }
-
-    .dl-card:hover {
-      transform: translateY(-2px);
-      border-color: var(--accent);
-    }
-
-    .dl-title {
-      font-size: 16px;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .dl-meta {
-      font-size: 12.5px;
-      color: var(--muted);
-    }
-
-    .dl-actions {
-      display: flex;
-      gap: 8px;
-      margin-top: 4px;
-      flex-wrap: wrap;
-    }
-
-    .btn-primary {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-      padding: 10px 16px;
-      border-radius: 10px;
-      background: var(--accent);
-      color: #fff;
-      font-size: 13px;
-      font-weight: 600;
-      text-decoration: none;
-      flex: 1;
-      transition: background 0.15s ease;
-    }
-
-    .btn-primary:hover { background: var(--accent-hover); }
-
-    .btn-secondary {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      padding: 10px 14px;
-      border-radius: 10px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      color: var(--text);
-      font-size: 12.5px;
-      font-weight: 600;
-      text-decoration: none;
-    }
-
-    .btn-secondary:hover { border-color: var(--accent); }
-
-    .release-note {
-      font-size: 12px;
-      color: var(--muted);
-      margin-top: 10px;
-    }
-
-    .section-title {
-      font-size: 22px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      margin: 48px 0 18px;
-    }
-
-    .features-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-      gap: 16px;
-    }
-
-    .feature-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 20px;
-      box-shadow: var(--shadow-sm);
-    }
-
-    .feature-icon {
-      font-size: 22px;
-      margin-bottom: 10px;
-    }
-
-    .feature-card h3 {
-      font-size: 15px;
-      font-weight: 700;
-      margin-bottom: 6px;
-    }
-
-    .feature-card p {
-      font-size: 13px;
-      color: var(--muted);
-    }
-
-    .code-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 20px;
-      box-shadow: var(--shadow-sm);
-      margin-top: 16px;
-    }
-
-    pre {
-      background: #111113;
-      color: #f5f5f7;
-      padding: 14px 16px;
-      border-radius: 10px;
-      overflow-x: auto;
-      font-size: 12.5px;
-      margin-top: 10px;
-    }
-
-    footer {
-      text-align: center;
-      padding: 28px 24px;
-      font-size: 12.5px;
-      color: var(--muted);
-      border-top: 1px solid var(--border);
-    }
-  </style>
+  @media (max-width: 640px) {
+    .nav-links { gap: 14px; }
+    .hero { padding-top: 64px; }
+    .feature-card, .dl-card { padding: 30px 24px; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
 </head>
 <body>
+  <div class="bg" aria-hidden="true">
+    <!-- Optional: drop a looping abstract video named bg.mp4 next to this file and it plays behind the orbs -->
+    <video class="bg-video" autoplay muted loop playsinline preload="metadata">
+      <source src="bg.mp4" type="video/mp4" />
+    </video>
+    <div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div><div class="orb o4"></div>
+  </div>
   <header class="nav">
     <div class="nav-inner">
-      <div class="brand">
-        <div class="brand-dot">T</div>
-        <span>TerraMind</span>
-      </div>
+      <a class="brand" href="#top"><span class="brand-dot">T</span>TerraMind</a>
       <nav class="nav-links">
         <a href="#download">Download</a>
         <a href="#features">Features</a>
@@ -334,84 +196,95 @@
     </div>
   </header>
 
-  <main class="container">
-    <section class="hero" id="download">
-      <div class="pill">Autopilot Multi-Agent IaC · Local Ollama &amp; Cloud AI</div>
-      <h1>Ship Validated Cloud Infrastructure Without the Guesswork.</h1>
+  <main id="top">
+    <section class="hero">
+      <p class="eyebrow">Autopilot multi-agent IaC</p>
+      <h1>Ship validated cloud infrastructure. <span class="grad">No guesswork.</span></h1>
       <p class="subtitle">
-        TerraMind orchestrates 4 specialized DevOps AI agents (Terraform/OpenTofu, FinOps, Kubernetes, and CI/CD)
-        backed by real CLI verification (Trivy, TFLint, Checkov, Infracost, kubeconform, actionlint).
+        Four specialized DevOps agents for Terraform/OpenTofu, FinOps, Kubernetes, and CI/CD, backed by real CLI verification. Runs on local Ollama or cloud AI.
       </p>
-
-      <div class="download-grid">
-        <!-- Windows Installer Card -->
-        <div class="dl-card">
-          <div class="dl-title">
-            <span>🪟 Windows</span>
-            <span style="font-size:11.5px; color:var(--muted); font-weight:600;" id="winVersion">Latest Release</span>
-          </div>
-          <div class="dl-meta">Standalone NSIS installer (.exe) — bundles backend, UI, and SQLite with zero source code exposed.</div>
-          <div class="dl-actions">
-            <a id="winBtn" class="btn-primary" href="https://github.com/TerraMindLabs/TerraMind/releases/latest" target="_blank" rel="noopener">
-              Download .exe
-            </a>
-          </div>
-        </div>
-
-        <!-- Linux Installer Card -->
-        <div class="dl-card">
-          <div class="dl-title">
-            <span>🐧 Linux</span>
-            <span style="font-size:11.5px; color:var(--muted); font-weight:600;" id="linuxVersion">Latest Release</span>
-          </div>
-          <div class="dl-meta">Available as Debian/Ubuntu package (.deb) and portable AppImage (.AppImage).</div>
-          <div class="dl-actions">
-            <a id="linuxDebBtn" class="btn-primary" href="https://github.com/TerraMindLabs/TerraMind/releases/latest" target="_blank" rel="noopener">
-              Download .deb
-            </a>
-            <a id="linuxAppImageBtn" class="btn-secondary" href="https://github.com/TerraMindLabs/TerraMind/releases/latest" target="_blank" rel="noopener">
-              .AppImage
-            </a>
-          </div>
-        </div>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#download">Download</a>
+        <a class="btn btn-ghost" href="#features">Explore features ›</a>
       </div>
-
-      <div class="release-note" id="releaseStatus">
-        Checking latest GitHub release artifacts from <code>TerraMindLabs/TerraMind</code>…
+      <div class="agents">
+        <span class="chip">Trivy</span><span class="chip">TFLint</span><span class="chip">Checkov</span>
+        <span class="chip">Infracost</span><span class="chip">kubeconform</span><span class="chip">actionlint</span>
       </div>
     </section>
 
-    <section id="features">
-      <h2 class="section-title">Built for Production DevOps Workflows</h2>
-      <div class="features-grid">
-        <div class="feature-card">
-          <div class="feature-icon">🚀</div>
-          <h3>Dynamic Autopilot Builder</h3>
-          <p>Answers IaC-focused architecture choices, skips unused stages automatically, and scaffolds modular Terraform, FinOps, K8s, and CI/CD.</p>
+    <section class="downloads" id="download">
+      <div class="wrap">
+        <h2>Download TerraMind.</h2>
+        <p class="lead">Standalone installers. No source code exposed.</p>
+
+        <div class="download-grid">
+          <!-- Windows Installer Card -->
+          <div class="dl-card">
+            <div class="dl-icon">🪟</div>
+            <div class="dl-title">Windows</div>
+            <div class="dl-version" id="winVersion">Latest Release</div>
+            <div class="dl-meta">Standalone NSIS installer (.exe) that bundles the backend, UI, and SQLite.</div>
+            <div class="dl-actions">
+              <a id="winBtn" class="btn btn-primary" href="https://github.com/TerraMindLabs/TerraMind/releases/latest" target="_blank" rel="noopener">Download .exe</a>
+            </div>
+          </div>
+
+          <!-- Linux Installer Card -->
+          <div class="dl-card">
+            <div class="dl-icon">🐧</div>
+            <div class="dl-title">Linux</div>
+            <div class="dl-version" id="linuxVersion">Latest Release</div>
+            <div class="dl-meta">Debian/Ubuntu package (.deb) and a portable AppImage.</div>
+            <div class="dl-actions">
+              <a id="linuxDebBtn" class="btn btn-primary" href="https://github.com/TerraMindLabs/TerraMind/releases/latest" target="_blank" rel="noopener">Download .deb</a>
+              <a id="linuxAppImageBtn" class="btn-secondary" href="https://github.com/TerraMindLabs/TerraMind/releases/latest" target="_blank" rel="noopener">.AppImage</a>
+            </div>
+          </div>
         </div>
-        <div class="feature-card">
-          <div class="feature-icon">🛡️</div>
-          <h3>Deterministic CLI Gates</h3>
-          <p>Every generated file is checked with <code>fmt</code>, <code>validate</code>, <code>Trivy</code> (on resolved plan JSON), <code>TFLint</code>, <code>Checkov</code>, and <code>Conftest</code>.</p>
-        </div>
-        <div class="feature-card">
-          <div class="feature-icon">💰</div>
-          <h3>FinOps Cost Clarity</h3>
-          <p>Live <code>Infracost</code> + offline HCL cost estimation displayed at the top of Autopilot and Audit in USD or INR.</p>
-        </div>
-        <div class="feature-card">
-          <div class="feature-icon">🖥️</div>
-          <h3>1-Click Local Ollama + Tasks</h3>
-          <p>Auto-installs Ollama when missing, streams live logs, and lets you monitor or stop any slow backend request from the Tasks tab.</p>
+
+        <div class="release-note" id="releaseStatus">
+          Checking latest GitHub release artifacts from <code>TerraMindLabs/TerraMind</code>…
         </div>
       </div>
+    </section>
 
-      <div class="code-card">
-        <h3 style="font-size:15px; font-weight:700;">Quick Install (Linux)</h3>
-        <pre><code># Debian / Ubuntu (.deb)
+    <section class="features" id="features">
+      <div class="wrap">
+        <h2>Built for production DevOps.</h2>
+        <p class="lead">Generate, verify, and price your infrastructure in one place.</p>
+        <div class="features-grid">
+          <div class="feature-card">
+            <div class="feature-icon">🚀</div>
+            <h3>Dynamic Autopilot Builder</h3>
+            <p>Answer a few architecture questions. Autopilot skips unused stages and scaffolds modular Terraform, FinOps, Kubernetes, and CI/CD.</p>
+          </div>
+          <div class="feature-card">
+            <div class="feature-icon">🛡️</div>
+            <h3>Deterministic CLI Gates</h3>
+            <p>Every generated file is checked with <code>fmt</code>, <code>validate</code>, <code>Trivy</code> (on resolved plan JSON), <code>TFLint</code>, <code>Checkov</code>, and <code>Conftest</code>.</p>
+          </div>
+          <div class="feature-card">
+            <div class="feature-icon">💰</div>
+            <h3>FinOps Cost Clarity</h3>
+            <p>Live <code>Infracost</code> and offline HCL cost estimates appear at the top of Autopilot and Audit, in USD or INR.</p>
+          </div>
+          <div class="feature-card">
+            <div class="feature-icon">🖥️</div>
+            <h3>1-Click Local Ollama</h3>
+            <p>Installs Ollama when it's missing, streams live logs, and lets you monitor or stop slow requests from the Tasks tab.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="install">
+      <div class="wrap">
+        <h2>Quick install on Linux.</h2>
+        <pre><code><span class="c"># Debian / Ubuntu (.deb)</span>
 sudo dpkg -i TerraMind_*.deb || sudo apt-get install -f -y
 
-# Portable AppImage
+<span class="c"># Portable AppImage</span>
 chmod +x TerraMind-*.AppImage
 ./TerraMind-*.AppImage --no-sandbox</code></pre>
       </div>
@@ -419,16 +292,16 @@ chmod +x TerraMind-*.AppImage
   </main>
 
   <footer>
-    TerraMind · ISC License · <a href="https://github.com/TerraMindLabs/TerraMind/releases" style="color:var(--accent); text-decoration:none;">All Releases</a>
+    TerraMind · ISC License · <a href="https://github.com/TerraMindLabs/TerraMind/releases">All Releases</a>
   </footer>
 
   <script>
     const root = document.documentElement;
     const toggle = document.getElementById('themeToggle');
     toggle.addEventListener('click', () => {
-      const current = root.getAttribute('data-theme');
-      const next = current === 'dark' ? 'light' : 'dark';
-      root.setAttribute('data-theme', next);
+      const current = root.getAttribute('data-theme') ||
+        (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      root.setAttribute('data-theme', current === 'dark' ? 'light' : 'dark');
     });
 
     (async () => {
@@ -453,9 +326,9 @@ chmod +x TerraMind-*.AppImage
         if (appImg) {
           document.getElementById('linuxAppImageBtn').href = appImg.browser_download_url;
         }
-        statusEl.textContent = `Connected to GitHub Release ${rel.tag_name || ''} — click any installer above to download.`;
+        statusEl.textContent = `Connected to GitHub Release ${rel.tag_name || ''}. Click any installer above to download.`;
       } catch {
-        statusEl.innerHTML = 'Links point to <a href="https://github.com/TerraMindLabs/TerraMind/releases" style="color:var(--accent)">GitHub Releases</a> (publish a tagged release to enable direct 1-click file downloads).';
+        statusEl.innerHTML = 'Links point to <a href="https://github.com/TerraMindLabs/TerraMind/releases">GitHub Releases</a>. Publish a tagged release to enable direct one-click downloads.';
       }
     })();
   </script>

@@ -83221,7 +83221,23 @@ async function isOllamaRunning(customHost) {
 async function isOllamaInstalled() {
   try {
     const isWin = process.platform === "win32";
-    if (!isWin) {
+    if (isWin) {
+      const winCandidates = [
+        process.env.LOCALAPPDATA ? `${process.env.LOCALAPPDATA}\\Programs\\Ollama\\ollama.exe` : "",
+        process.env.ProgramFiles ? `${process.env.ProgramFiles}\\Ollama\\ollama.exe` : "",
+        "C:\\Program Files\\Ollama\\ollama.exe"
+      ].filter(Boolean);
+      for (const p of winCandidates) {
+        if (import_fs5.default.existsSync(p)) {
+          try {
+            const { stdout: verOut } = await execAsync(`"${p}" --version`);
+            return { installed: true, version: verOut.trim(), path: p };
+          } catch {
+            return { installed: true, path: p };
+          }
+        }
+      }
+    } else {
       const candidatePaths = [
         "/usr/local/bin/ollama",
         "/usr/bin/ollama",
@@ -83299,10 +83315,13 @@ function startOllamaDaemon(skipAutoInstall = false) {
       process.env.OLLAMA_HOST = process.env.OLLAMA_HOST || "0.0.0.0:11434";
       process.env.OLLAMA_ORIGINS = process.env.OLLAMA_ORIGINS || "*";
       if (isWin) {
-        const child = (0, import_child_process3.spawn)("ollama", ["serve"], {
+        const winInfo = await isOllamaInstalled();
+        const winBin = winInfo.path || "ollama";
+        const child = (0, import_child_process3.spawn)(winBin, ["serve"], {
           detached: true,
           stdio: ["ignore", "ignore", "pipe"],
-          shell: true,
+          shell: false,
+          windowsHide: true,
           env: {
             ...process.env,
             OLLAMA_HOST: "0.0.0.0:11434",
@@ -83427,12 +83446,31 @@ function installOllama(onLog) {
     let args = [];
     if (isWin) {
       cmd = "powershell.exe";
+      const psScript = [
+        '$ErrorActionPreference = "Stop"',
+        'Write-Output ">>> Downloading official OllamaSetup.exe..."',
+        "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12",
+        '$setupPath = Join-Path $env:TEMP "OllamaSetup.exe"',
+        'Invoke-WebRequest -UseBasicParsing -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile $setupPath',
+        'Write-Output ">>> Running silent Ollama installer..."',
+        'Start-Process -Wait -FilePath $setupPath -ArgumentList "/SILENT"',
+        '$ollamaExe = Join-Path $env:LOCALAPPDATA "Programs\\Ollama\\ollama.exe"',
+        'if (-not (Test-Path $ollamaExe)) { $ollamaExe = Join-Path $env:ProgramFiles "Ollama\\ollama.exe" }',
+        "if (Test-Path $ollamaExe) {",
+        '  Write-Output ">>> Starting Ollama service..."',
+        '  $env:OLLAMA_HOST = "0.0.0.0:11434"',
+        '  $env:OLLAMA_ORIGINS = "*"',
+        '  Start-Process -FilePath $ollamaExe -ArgumentList "serve" -WindowStyle Hidden',
+        "}",
+        'Write-Output ">>> Installer completed."'
+      ].join("; ");
+      const encoded = Buffer.from(psScript, "utf16le").toString("base64");
       args = [
         "-NoProfile",
         "-ExecutionPolicy",
         "Bypass",
-        "-Command",
-        'Write-Host ">>> Attempting winget install for Ollama..."; winget install Ollama.Ollama --accept-source-agreements --accept-package-agreements; if ($LASTEXITCODE -ne 0) { Write-Host ">>> Winget failed or not available. Downloading official Ollama installer..."; Invoke-WebRequest -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile "$env:TEMP\\OllamaSetup.exe"; Start-Process -Wait "$env:TEMP\\OllamaSetup.exe" /SILENT; Write-Host ">>> Installer completed." }'
+        "-EncodedCommand",
+        encoded
       ];
     } else {
       cmd = "sh";
@@ -83442,7 +83480,7 @@ function installOllama(onLog) {
       ];
     }
     try {
-      const child = (0, import_child_process3.spawn)(cmd, args, { shell: true });
+      const child = (0, import_child_process3.spawn)(cmd, args, { shell: false });
       let outputBuffer = "";
       child.stdout?.on("data", (d) => {
         const text = d.toString();
