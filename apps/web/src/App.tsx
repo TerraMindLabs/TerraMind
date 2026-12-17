@@ -268,6 +268,12 @@ function App() {
       window.clearInterval(timer);
     };
   }, []);
+
+  useEffect(() => {
+    if (railTab === 'chats') {
+      fetchModels();
+    }
+  }, [railTab]);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('profile');
   const [authOpen, setAuthOpen] = useState(false);
   const [sharingProject, setSharingProject] = useState<Project | null>(null);

@@ -87122,13 +87122,15 @@ async function chatRoutes(fastify2) {
           fastify2.log.warn({ err: dbErr }, "Failed to persist assistant message to database");
         }
       };
-      request.raw.on("close", () => {
+      reply.raw.on("close", () => {
         flushAssistantMessage2();
-        try {
-          chatProc?.controller.abort(new Error("Client disconnected"));
-        } catch {
+        if (!reply.raw.writableEnded) {
+          try {
+            chatProc?.controller.abort(new Error("Client disconnected"));
+          } catch {
+          }
+          chatProc?.finish();
         }
-        chatProc?.finish();
       });
       const streamToken = (token) => {
         fullAssistantResponse += token;

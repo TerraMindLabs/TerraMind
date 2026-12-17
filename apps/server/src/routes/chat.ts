@@ -817,13 +817,15 @@ export default async function chatRoutes(fastify: FastifyInstance) {
       }
     };
 
-    // Guarantee persistence and abort upstream LLM call if user stops, closes tab, or ends process
-    request.raw.on('close', () => {
+    // Guarantee persistence and abort upstream LLM call only if the client actually disconnects mid-stream
+    reply.raw.on('close', () => {
       flushAssistantMessage();
-      try {
-        chatProc?.controller.abort(new Error('Client disconnected'));
-      } catch {}
-      chatProc?.finish();
+      if (!reply.raw.writableEnded) {
+        try {
+          chatProc?.controller.abort(new Error('Client disconnected'));
+        } catch {}
+        chatProc?.finish();
+      }
     });
 
     const streamToken = (token: string) => {

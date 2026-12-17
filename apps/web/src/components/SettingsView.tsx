@@ -822,6 +822,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         setNewModelInput('');
         setPullProgress(null);
         await refreshInstalledModels();
+        onSaveKeys?.();
         setTimeout(() => setPullStatus(null), 8000);
       }
     } catch (err: any) {
