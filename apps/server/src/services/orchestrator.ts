@@ -630,13 +630,25 @@ export async function executeRun(runId: string, aiConfig?: AutopilotAiConfig): P
 
         if (task.agent_id === 'terraform-devops-expert') {
           const tfDir = `${manifest.projectFolder}/terraform`;
+          const wantsModules =
+            /\b(modules?|separate|private|reusable)\b/i.test(run.prompt) ||
+            manifest.selectedOptions?.state_structure === 'modular_remote' ||
+            manifest.selectedOptions?.state_structure === 'env_modules';
           logTask(task.id, task.agent_id, `Generating ${manifest.cloudProvider.toUpperCase()} Terraform code in ${tfDir}/...`);
+          const layoutInstruction = wantsModules
+            ? `FOLLOW STRICT MODULE-BASED FOLDER SEPARATION:\n` +
+              `- Create a SEPARATE subfolder under ${tfDir}/modules/<service>/ for EACH distinct service/module (e.g. # ${tfDir}/modules/sns/main.tf, # ${tfDir}/modules/sns/variables.tf, # ${tfDir}/modules/sns/outputs.tf and # ${tfDir}/modules/s3/main.tf, # ${tfDir}/modules/s3/variables.tf, # ${tfDir}/modules/s3/outputs.tf).\n` +
+              `- NEVER merge separate services/modules into a single main.tf.\n` +
+              `- Include comprehensive optional variables with defaults, types, descriptions, and validation blocks inside each module's variables.tf.\n` +
+              `- Also output root wiring files: # ${tfDir}/providers.tf, # ${tfDir}/variables.tf, # ${tfDir}/main.tf (calling each module via source = "./modules/<service>"), and # ${tfDir}/outputs.tf.`
+            : `You MUST output 4 separate code blocks: # ${tfDir}/providers.tf, # ${tfDir}/variables.tf, # ${tfDir}/main.tf (with real resource blocks!), and # ${tfDir}/outputs.tf.`;
+
           const userPrompt =
             `AUTOPILOT EXECUTION MODE (DO NOT ASK QUESTIONS — GENERATE ALL FILES NOW).\n` +
             `Build the complete Terraform configuration for: "${run.prompt}".\n` +
             `Target folder: ${tfDir}/ (put exact path on line 1 of each separate code block).\n` +
             `Selected architecture decisions: ${JSON.stringify(manifest.selectedOptions)}.\n` +
-            `You MUST output 4 separate code blocks: # ${tfDir}/providers.tf, # ${tfDir}/variables.tf, # ${tfDir}/main.tf (with real resource blocks!), and # ${tfDir}/outputs.tf.`;
+            layoutInstruction;
 
           const llmOut = await invokeLlmOnce(sysPrompt, userPrompt, aiConfig, proc.signal);
           let blocks = extractCodeBlocks(llmOut);
