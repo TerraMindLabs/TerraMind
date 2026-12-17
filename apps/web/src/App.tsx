@@ -9,6 +9,7 @@ import { ShareProjectModal } from './components/ShareProjectModal';
 import { PrimaryRail, RailTab } from './components/PrimaryRail';
 import { SettingsView, SettingsSection } from './components/SettingsView';
 import { AutopilotView } from './components/AutopilotView';
+import { ProcessesView } from './components/ProcessesView';
 import { WorkspaceBar } from './components/WorkspaceBar';
 
 interface SuggestionCard {
@@ -245,6 +246,27 @@ function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab] = useState<'keys' | 'enterprise' | 'ollama'>('keys');
   const [railTab, setRailTab] = useState<RailTab>('chats');
+  const [activeProcessCount, setActiveProcessCount] = useState(0);
+
+  useEffect(() => {
+    let mounted = true;
+    const pollProcesses = async () => {
+      try {
+        const res = await fetch('/api/processes');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (mounted && Array.isArray(data.processes)) {
+          setActiveProcessCount(data.processes.length);
+        }
+      } catch {}
+    };
+    pollProcesses();
+    const timer = window.setInterval(pollProcesses, 3000);
+    return () => {
+      mounted = false;
+      window.clearInterval(timer);
+    };
+  }, []);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('profile');
   const [authOpen, setAuthOpen] = useState(false);
   const [sharingProject, setSharingProject] = useState<Project | null>(null);
@@ -719,6 +741,7 @@ function App() {
           startNewChat();
           textareaRef.current?.focus();
         }}
+        activeProcessCount={activeProcessCount}
       />
 
       {/* Secondary Nested Sidebar */}
@@ -791,7 +814,7 @@ function App() {
 
       {/* Main chat window, Autopilot, or Full-Canvas Settings View */}
       <main className="main" style={railTab === 'settings' || railTab === 'autopilot' ? { background: 'var(--bg)', overflow: 'hidden' } : undefined}>
-        {railTab === 'settings' ? (
+        {railTab === 'settings' && (
           <SettingsView
             activeSection={settingsSection}
             onSelectSection={(sec) => setSettingsSection(sec)}
@@ -802,7 +825,16 @@ function App() {
               refreshConversations();
             }}
           />
-        ) : railTab === 'autopilot' ? (
+        )}
+        <div
+          style={{
+            display: railTab === 'autopilot' ? 'flex' : 'none',
+            flexDirection: 'column',
+            flex: 1,
+            height: '100%',
+            overflow: 'hidden'
+          }}
+        >
           <AutopilotView
             theme={theme}
             provider={provider}
@@ -817,7 +849,14 @@ function App() {
             }}
             onWorkspaceUpdated={() => refreshWorkspaceFiles()}
           />
-        ) : (
+        </div>
+        {railTab === 'processes' && (
+          <ProcessesView
+            onClose={() => setRailTab('chats')}
+            onCountChange={(cnt) => setActiveProcessCount(cnt)}
+          />
+        )}
+        {railTab !== 'settings' && railTab !== 'autopilot' && railTab !== 'processes' && (
           <>
         {/* Top bar */}
         <div className="bar">
@@ -1376,36 +1415,6 @@ function App() {
             setSidebarOpen(true);
           }}
         />
-
-        {/* 5-Stage Architect Workflow Stepper Rail (Linear / Vercel Precision Style) */}
-        <div className="architect-stepper-rail">
-          <div className="stepper-stages">
-            <div className="stepper-stage passed" title="Target workspace directory confirmation">
-              <span className="stepper-badge">✓</span>
-              <span>1. Workdir</span>
-            </div>
-            <span className="stepper-arrow">→</span>
-            <div className="stepper-stage passed" title="Architectural strategy (Module / Flat / Env / Layer)">
-              <span className="stepper-badge">✓</span>
-              <span>2. Strategy</span>
-            </div>
-            <span className="stepper-arrow">→</span>
-            <div className={`stepper-stage ${isGenerating ? 'active' : messages.length > 0 ? 'passed' : ''}`} title="Autonomous code authoring and automated terraform fmt & validate">
-              {isGenerating ? <span className="stepper-badge-pulse" /> : <span className="stepper-badge">✓</span>}
-              <span>3. Code Gen & Validate</span>
-            </div>
-            <span className="stepper-arrow">→</span>
-            <div className="stepper-stage" title="Speculative plan with real variable values">
-              <span style={{ fontSize: '10px', opacity: 0.7, padding: '0 4px', border: '1px solid var(--border)', borderRadius: '3px' }}>4</span>
-              <span>4. Speculative Plan</span>
-            </div>
-            <span className="stepper-arrow">→</span>
-            <div className="stepper-stage gate" title="Apply Gate: Strict operator safety approval">
-              <span className="stepper-badge-gate">5</span>
-              <span>Apply Gate (Operator Gate)</span>
-            </div>
-          </div>
-        </div>
 
         {/* Scrollable messages container */}
         <div className="scroll" id="scroll">

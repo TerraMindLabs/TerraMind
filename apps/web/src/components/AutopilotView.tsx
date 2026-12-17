@@ -135,7 +135,48 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
   const [pastRuns, setPastRuns] = useState<AutopilotRun[]>([]);
   const [actionBusy, setActionBusy] = useState(false);
   const [viewingFile, setViewingFile] = useState<{ name: string; content: string } | null>(null);
+  const [analyzeElapsed, setAnalyzeElapsed] = useState(0);
+  const [customInputs, setCustomInputs] = useState<Record<string, string>>({});
+  const [customErrors, setCustomErrors] = useState<Record<string, string>>({});
   const currency = useDisplayCurrency();
+  const analyzeAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!analyzing) {
+      setAnalyzeElapsed(0);
+      return;
+    }
+    const timer = window.setInterval(() => setAnalyzeElapsed((s) => s + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [analyzing]);
+
+  const validateCustomChoice = (raw: string): { valid: boolean; value: string; error?: string } => {
+    const trimmed = raw.trim();
+    if (trimmed.length < 4) {
+      return { valid: false, value: trimmed, error: 'Enter at least 4 characters describing your requirement.' };
+    }
+    if (trimmed.length > 240) {
+      return { valid: false, value: trimmed, error: 'Keep custom requirement under 240 characters.' };
+    }
+    if (/[;&|`$<>\\]|rm\s+-rf/i.test(trimmed)) {
+      return { valid: false, value: trimmed, error: 'Remove unsafe characters (;, &, |, `, $, <, >, \\).' };
+    }
+    return { valid: true, value: trimmed };
+  };
+
+  const handleApplyCustom = (questionId: string) => {
+    const res = validateCustomChoice(customInputs[questionId] || '');
+    if (!res.valid) {
+      setCustomErrors((prev) => ({ ...prev, [questionId]: res.error || 'Invalid input' }));
+      return;
+    }
+    setCustomErrors((prev) => {
+      const next = { ...prev };
+      delete next[questionId];
+      return next;
+    });
+    setAnswers((prev) => ({ ...prev, [questionId]: `custom: ${res.value}` }));
+  };
 
   const handleViewArtifact = async (filename: string) => {
     try {
@@ -175,6 +216,10 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.runs) setPastRuns(d.runs);
+        const savedId = sessionStorage.getItem('terramind_autopilot_run_id');
+        if (savedId) {
+          handleLoadPastRun(savedId);
+        }
       })
       .catch(() => {});
 
@@ -200,15 +245,24 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
     };
   };
 
+  const handleStopAnalyze = () => {
+    analyzeAbortRef.current?.abort();
+    analyzeAbortRef.current = null;
+    setAnalyzing(false);
+  };
+
   const handleAnalyze = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!prompt.trim() || analyzing) return;
+    const controller = new AbortController();
+    analyzeAbortRef.current = controller;
     setAnalyzing(true);
     setError(null);
     try {
       const res = await fetch('/api/autopilot/analyze', {
         method: 'POST',
         headers: authHeaders(),
+        signal: controller.signal,
         body: JSON.stringify({ prompt: prompt.trim(), workspaceId, provider: apProvider, model: apModel })
       });
       const data = await res.json();
@@ -216,6 +270,7 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
 
       setEditingPrompt(false);
       setRunId(data.runId);
+      sessionStorage.setItem('terramind_autopilot_run_id', data.runId);
       const qs: BestPracticeQuestion[] = data.questions || [];
       setQuestions(qs);
       const defaults: Record<string, string> = {};
@@ -223,10 +278,15 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
         defaults[q.id] = q.recommendedOptionId;
       });
       setAnswers(defaults);
+      setCustomInputs({});
+      setCustomErrors({});
       setStage('questions');
     } catch (err: any) {
-      setError(err.message);
+      if (err?.name !== 'AbortError') {
+        setError(err.message);
+      }
     } finally {
+      analyzeAbortRef.current = null;
       setAnalyzing(false);
     }
   };
@@ -279,11 +339,21 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
       if (!res.ok) return;
       const data = await res.json();
       setRunId(id);
+      sessionStorage.setItem('terramind_autopilot_run_id', id);
       setRun(data.run);
       if (data.run?.prompt) setPrompt(data.run.prompt);
-      setTasks(data.tasks || []);
-      setStage('execution');
-      connectStream(id);
+      if (data.run?.status === 'questions_ready') {
+        const qs: BestPracticeQuestion[] = (() => { try { return JSON.parse(data.run.questions_json || '[]'); } catch { return []; } })();
+        setQuestions(qs);
+        const defaults: Record<string, string> = {};
+        qs.forEach((q) => { defaults[q.id] = q.recommendedOptionId; });
+        setAnswers(defaults);
+        setStage('questions');
+      } else {
+        setTasks(data.tasks || []);
+        setStage('execution');
+        connectStream(id);
+      }
     } catch {}
   };
 
@@ -327,6 +397,7 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
               type="button"
               onClick={() => {
                 esRef.current?.close();
+                sessionStorage.removeItem('terramind_autopilot_run_id');
                 setStage('intake');
                 setRunId(null);
                 setTasks([]);
@@ -430,14 +501,44 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
                   )}
                 </select>
               </div>
-              <button
-                type="submit"
-                disabled={analyzing || !prompt.trim()}
-                style={{ padding: '9px 18px', borderRadius: '8px', border: 'none', background: '#10b981', color: '#fff', fontWeight: 700, fontSize: '13px', cursor: analyzing ? 'wait' : 'pointer' }}
-              >
-                {analyzing ? '⏳ Analyzing Architecture...' : '✨ Generate Plan'}
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {analyzing && (
+                  <button
+                    type="button"
+                    onClick={handleStopAnalyze}
+                    style={{ padding: '9px 14px', borderRadius: '8px', border: '1px solid rgba(239,68,68,0.45)', background: 'rgba(239,68,68,0.12)', color: '#ef4444', fontWeight: 700, fontSize: '13px', cursor: 'pointer' }}
+                  >
+                    ⏹ Stop
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={analyzing || !prompt.trim()}
+                  style={{ padding: '9px 18px', borderRadius: '8px', border: 'none', background: '#10b981', color: '#fff', fontWeight: 700, fontSize: '13px', cursor: analyzing ? 'wait' : 'pointer', opacity: analyzing ? 0.85 : 1 }}
+                >
+                  {analyzing ? `⏳ Analyzing (${analyzeElapsed}s)...` : '✨ Generate Plan'}
+                </button>
+              </div>
             </div>
+            {analyzing && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '4px', padding: '10px 12px', borderRadius: '8px', background: 'var(--bg)', border: '1px solid var(--border)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11.5px', color: 'var(--muted)' }}>
+                  <span>Generating IaC best-practice architecture options ({apModel || apProvider})...</span>
+                  <span style={{ fontWeight: 600 }}>{analyzeElapsed}s</span>
+                </div>
+                <div style={{ width: '100%', height: '6px', borderRadius: '999px', background: 'var(--border)', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      width: `${Math.min(92, 18 + analyzeElapsed * 8)}%`,
+                      height: '100%',
+                      borderRadius: '999px',
+                      background: 'linear-gradient(90deg, #10b981, #007aff)',
+                      transition: 'width 0.8s ease'
+                    }}
+                  />
+                </div>
+              </div>
+            )}
           </form>
 
           <div>
@@ -497,10 +598,28 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
                 <button type="button" onClick={() => setEditingPrompt(false)} style={{ padding: '5px 10px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', fontSize: '12px', cursor: 'pointer' }}>
                   Cancel
                 </button>
+                {analyzing && (
+                  <button type="button" onClick={handleStopAnalyze} style={{ padding: '5px 12px', borderRadius: '6px', border: '1px solid rgba(239,68,68,0.45)', background: 'rgba(239,68,68,0.12)', color: '#ef4444', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}>
+                    ⏹ Stop
+                  </button>
+                )}
                 <button type="submit" disabled={analyzing || !prompt.trim()} style={{ padding: '5px 12px', borderRadius: '6px', border: 'none', background: '#10b981', color: '#fff', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}>
-                  {analyzing ? 'Re-analyzing...' : 'Resend & Re-analyze'}
+                  {analyzing ? `Re-analyzing (${analyzeElapsed}s)...` : 'Resend & Re-analyze'}
                 </button>
               </div>
+              {analyzing && (
+                <div style={{ width: '100%', height: '5px', borderRadius: '999px', background: 'var(--border)', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      width: `${Math.min(92, 18 + analyzeElapsed * 8)}%`,
+                      height: '100%',
+                      borderRadius: '999px',
+                      background: 'linear-gradient(90deg, #10b981, #007aff)',
+                      transition: 'width 0.8s ease'
+                    }}
+                  />
+                </div>
+              )}
             </form>
           ) : (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
@@ -632,6 +751,84 @@ export const AutopilotView: React.FC<AutopilotViewProps> = ({
                           </button>
                         );
                       })}
+                      {/* Custom Validated Input */}
+                      {(() => {
+                        const isCustomSelected = (answers[q.id] || '').startsWith('custom: ');
+                        const customErr = customErrors[q.id];
+                        return (
+                          <div
+                            style={{
+                              marginTop: '4px',
+                              padding: '8px 10px',
+                              borderRadius: '8px',
+                              border: isCustomSelected ? '1.5px solid #10b981' : '1px dashed var(--border)',
+                              background: isCustomSelected ? 'rgba(16,185,129,0.08)' : 'var(--bg)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '6px'
+                            }}
+                          >
+                            <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                              <input
+                                type="text"
+                                value={customInputs[q.id] || ''}
+                                onChange={(e) => {
+                                  const v = e.target.value;
+                                  setCustomInputs((prev) => ({ ...prev, [q.id]: v }));
+                                  if (customErr) {
+                                    setCustomErrors((prev) => {
+                                      const next = { ...prev };
+                                      delete next[q.id];
+                                      return next;
+                                    });
+                                  }
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleApplyCustom(q.id);
+                                  }
+                                }}
+                                placeholder="Or enter a custom requirement..."
+                                style={{
+                                  flex: 1,
+                                  padding: '6px 9px',
+                                  borderRadius: '6px',
+                                  border: '1px solid var(--border)',
+                                  background: 'var(--card)',
+                                  color: 'var(--text)',
+                                  fontSize: '12px'
+                                }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleApplyCustom(q.id)}
+                                style={{
+                                  padding: '6px 10px',
+                                  borderRadius: '6px',
+                                  border: 'none',
+                                  background: isCustomSelected ? '#10b981' : 'var(--accent)',
+                                  color: '#fff',
+                                  fontSize: '11.5px',
+                                  fontWeight: 600,
+                                  cursor: 'pointer',
+                                  whiteSpace: 'nowrap'
+                                }}
+                              >
+                                {isCustomSelected ? '✓ Added' : 'Validate & Add'}
+                              </button>
+                            </div>
+                            {customErr && (
+                              <div style={{ fontSize: '11px', color: '#ef4444' }}>⚠️ {customErr}</div>
+                            )}
+                            {isCustomSelected && !customErr && (
+                              <div style={{ fontSize: '11px', color: '#10b981', fontWeight: 600 }}>
+                                ✓ Custom requirement added to workflow: {answers[q.id].replace(/^custom:\s*/, '')}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>

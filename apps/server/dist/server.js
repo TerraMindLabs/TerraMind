@@ -85879,6 +85879,65 @@ async function invokeOciGenAi(params) {
 
 // src/routes/chat.ts
 init_ollama();
+
+// src/services/process-registry.ts
+var activeProcesses = /* @__PURE__ */ new Map();
+function registerProcess(opts) {
+  const controller = new AbortController();
+  const cleanLabel = (opts.label || "").replace(/\s+/g, " ").trim().slice(0, 120) || opts.kind;
+  const entry = {
+    id: opts.id,
+    kind: opts.kind,
+    label: cleanLabel,
+    provider: opts.provider,
+    model: opts.model,
+    startedAtMs: Date.now(),
+    startedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    abortController: controller,
+    onStop: opts.onStop
+  };
+  activeProcesses.set(opts.id, entry);
+  const finish = () => {
+    activeProcesses.delete(opts.id);
+  };
+  return { id: opts.id, signal: controller.signal, controller, finish };
+}
+function listActiveProcesses() {
+  const now = Date.now();
+  return Array.from(activeProcesses.values()).map((p) => ({
+    id: p.id,
+    kind: p.kind,
+    label: p.label,
+    provider: p.provider,
+    model: p.model,
+    startedAt: p.startedAt,
+    elapsedMs: Math.max(0, now - p.startedAtMs)
+  }));
+}
+function stopProcess(id) {
+  const entry = activeProcesses.get(id);
+  if (!entry) return false;
+  try {
+    entry.abortController.abort(new Error("Process stopped by user"));
+  } catch {
+  }
+  try {
+    entry.onStop?.();
+  } catch {
+  }
+  activeProcesses.delete(id);
+  return true;
+}
+function stopAllProcesses() {
+  const ids = Array.from(activeProcesses.keys());
+  let count = 0;
+  for (const id of ids) {
+    if (stopProcess(id)) count++;
+  }
+  return count;
+}
+
+// src/routes/chat.ts
 async function chatRoutes(fastify2) {
   fastify2.get("/api/projects", async (request, reply) => {
     try {
@@ -86493,6 +86552,7 @@ async function chatRoutes(fastify2) {
   });
   fastify2.post("/api/chat", async (request, reply) => {
     reply.hijack();
+    let chatProc = null;
     try {
       let extractCodeBlocksFromMarkdown = function(markdown) {
         const files = [];
@@ -86582,6 +86642,13 @@ async function chatRoutes(fastify2) {
       if (latestUserMsg && latestUserMsg.role === "user") {
         addMessage((0, import_crypto3.randomUUID)(), conversationId, "user", latestUserMsg.content, userId);
       }
+      chatProc = registerProcess({
+        id: `chat-${(0, import_crypto3.randomUUID)().slice(0, 8)}`,
+        kind: "chat",
+        label: latestUserMsg?.content || "Chat request",
+        provider,
+        model
+      });
       const assistantMessageId = (0, import_crypto3.randomUUID)();
       let fullAssistantResponse = "";
       let tokenCounter = 0;
@@ -86595,6 +86662,11 @@ async function chatRoutes(fastify2) {
       };
       request.raw.on("close", () => {
         flushAssistantMessage2();
+        try {
+          chatProc?.controller.abort(new Error("Client disconnected"));
+        } catch {
+        }
+        chatProc?.finish();
       });
       const streamToken = (token) => {
         fullAssistantResponse += token;
@@ -86755,6 +86827,7 @@ ollama serve
           const ollamaRes = await fetch(`${baseUrl}/api/chat`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
+            signal: chatProc?.signal,
             body: JSON.stringify({
               model: targetModel,
               messages: [{ role: "system", content: systemPrompt }, ...recentMessages],
@@ -87340,6 +87413,7 @@ ${validationReports.join("\n\n")}
         }
       }
     } finally {
+      chatProc?.finish();
       flushAssistantMessage();
     }
   });
@@ -88694,9 +88768,21 @@ var activeRunLocks = /* @__PURE__ */ new Set();
 async function executeRun(runId, aiConfig) {
   if (activeRunLocks.has(runId)) return;
   activeRunLocks.add(runId);
+  let proc = null;
   try {
     const run = getAutopilotRun(runId);
     if (!run) return;
+    proc = registerProcess({
+      id: runId,
+      kind: "autopilot",
+      label: run.prompt || "Autopilot run",
+      provider: aiConfig?.provider,
+      model: aiConfig?.model,
+      onStop: () => {
+        updateAutopilotRun(runId, { status: "failed" });
+        emitRunEvent({ type: "task_failed", runId, message: "Autopilot run stopped by user." });
+      }
+    });
     let manifest = JSON.parse(run.handoff_manifest_json || "{}");
     const tasks = getAutopilotTasksByRun(runId);
     const logTask = (taskId, agentId, msg) => {
@@ -88704,6 +88790,10 @@ async function executeRun(runId, aiConfig) {
       emitRunEvent({ type: "task_log", runId, taskId, agentId, message: msg });
     };
     for (const task of tasks) {
+      if (proc.signal.aborted) {
+        updateAutopilotRun(runId, { status: "failed" });
+        return;
+      }
       if (task.status === "completed" || task.status === "skipped") continue;
       if (task.status === "awaiting_approval") {
         updateAutopilotRun(runId, { status: "awaiting_approval" });
@@ -88844,6 +88934,7 @@ Put exact path on line 1 (e.g. # ${manifest.projectFolder}/CICD/pipeline.yml).`;
     updateAutopilotRun(runId, { status: "completed", handoff_manifest_json: JSON.stringify(manifest) });
     emitRunEvent({ type: "run_completed", runId, message: "All Autopilot agents completed.", data: manifest });
   } finally {
+    proc?.finish();
     activeRunLocks.delete(runId);
   }
 }
@@ -89018,6 +89109,25 @@ async function autopilotRoutes(fastify2) {
   });
 }
 
+// src/routes/processes.ts
+async function processesRoutes(fastify2) {
+  fastify2.get("/api/processes", async () => {
+    return { processes: listActiveProcesses() };
+  });
+  fastify2.post("/api/processes/:id/stop", async (request, reply) => {
+    const { id } = request.params;
+    const stopped = stopProcess(id);
+    if (!stopped) {
+      return reply.status(404).send({ error: "Process not found or already finished" });
+    }
+    return { success: true, id };
+  });
+  fastify2.post("/api/processes/stop-all", async () => {
+    const count = stopAllProcesses();
+    return { success: true, stoppedCount: count };
+  });
+}
+
 // src/server.ts
 var server = (0, import_fastify.default)({ logger: true });
 server.register(chatRoutes);
@@ -89025,6 +89135,7 @@ server.register(workspaceRoutes);
 server.register(authAndSettingsRoutes);
 server.register(mcpRoutes);
 server.register(autopilotRoutes);
+server.register(processesRoutes);
 server.get("/health", async (request, reply) => {
   return { status: "ok" };
 });

@@ -493,17 +493,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         />
       ) : (
         <>
-          {/* Top action bar with Brand Logo */}
+          {/* Top action bar */}
           <div className="top">
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <img
-                src="/logo/only_logo.png"
-                alt="TerraMind"
-                style={{ width: '24px', height: '24px', objectFit: 'contain' }}
-                onError={(e) => {
-                  (e.target as HTMLElement).style.display = 'none';
-                }}
-              />
               <span style={{ fontWeight: 700, fontSize: '15px', letterSpacing: '-0.02em', color: 'var(--text)' }}>
                 Conversations
               </span>

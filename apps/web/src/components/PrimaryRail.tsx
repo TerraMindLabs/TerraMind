@@ -1,7 +1,7 @@
 import React from 'react';
 import { ThemePillToggle } from './ThemePillToggle';
 
-export type RailTab = 'projects' | 'chats' | 'autopilot' | 'agents' | 'audit' | 'settings';
+export type RailTab = 'projects' | 'chats' | 'autopilot' | 'agents' | 'audit' | 'processes' | 'settings';
 
 interface PrimaryRailProps {
   activeTab: RailTab;
@@ -12,6 +12,7 @@ interface PrimaryRailProps {
   onOpenAuth: () => void;
   onLogout: () => void;
   onNewChat: () => void;
+  activeProcessCount?: number;
 }
 
 export const PrimaryRail: React.FC<PrimaryRailProps> = ({
@@ -22,7 +23,8 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
   currentUser,
   onOpenAuth,
   onLogout,
-  onNewChat
+  onNewChat,
+  activeProcessCount = 0
 }) => {
   const [showUserMenu, setShowUserMenu] = React.useState(false);
 
@@ -89,6 +91,16 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
       )
     },
     {
+      id: 'processes',
+      label: 'Running Backend Processes',
+      shortLabel: 'Tasks',
+      icon: (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+        </svg>
+      )
+    },
+    {
       id: 'settings',
       label: 'Settings & Cloud Engines',
       shortLabel: 'Settings',
@@ -141,8 +153,31 @@ export const PrimaryRail: React.FC<PrimaryRailProps> = ({
                 aria-label={item.label}
                 aria-current={isActive ? 'page' : undefined}
               >
-                <span className={item.id === 'autopilot' ? 'rail-auto-icon' : undefined} style={{ display: 'inline-flex' }}>
+                <span className={item.id === 'autopilot' ? 'rail-auto-icon' : undefined} style={{ display: 'inline-flex', position: 'relative' }}>
                   {item.icon}
+                  {item.id === 'processes' && activeProcessCount > 0 && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: '-4px',
+                        right: '-7px',
+                        minWidth: '15px',
+                        height: '15px',
+                        padding: '0 4px',
+                        borderRadius: '999px',
+                        background: '#ef4444',
+                        color: '#fff',
+                        fontSize: '9.5px',
+                        fontWeight: 700,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        lineHeight: 1
+                      }}
+                    >
+                      {activeProcessCount}
+                    </span>
+                  )}
                 </span>
                 <span className="rail-label">{item.shortLabel}</span>
               </button>

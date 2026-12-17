@@ -26,6 +26,7 @@ import { listWorkspaceFiles, writeWorkspaceFile, slugifyProjectFolder, WORKSPACE
 import { runStructuredVerificationForFiles } from '../services/devops-tools';
 import { invokeBedrockConverse, streamAzureFoundry, invokeOciGenAi } from '../services/enterprise-ai';
 import { getOllamaBaseUrl, isOllamaRunning, startOllamaDaemon } from '../services/ollama';
+import { registerProcess } from '../services/process-registry';
 
 interface ChatRequestBody {
   conversationId?: string;
@@ -738,6 +739,7 @@ export default async function chatRoutes(fastify: FastifyInstance) {
   // 7. SSE Streaming Chat Endpoint
   fastify.post('/api/chat', async (request, reply) => {
     reply.hijack();
+    let chatProc: ReturnType<typeof registerProcess> | null = null;
 
     try {
       const userId =
@@ -793,6 +795,14 @@ export default async function chatRoutes(fastify: FastifyInstance) {
       addMessage(randomUUID(), conversationId, 'user', latestUserMsg.content, userId);
     }
 
+    chatProc = registerProcess({
+      id: `chat-${randomUUID().slice(0, 8)}`,
+      kind: 'chat',
+      label: latestUserMsg?.content || 'Chat request',
+      provider,
+      model
+    });
+
     const assistantMessageId = randomUUID();
     let fullAssistantResponse = '';
     let tokenCounter = 0;
@@ -806,9 +816,13 @@ export default async function chatRoutes(fastify: FastifyInstance) {
       }
     };
 
-    // Guarantee persistence if user stops generation, aborts, or closes connection
+    // Guarantee persistence and abort upstream LLM call if user stops, closes tab, or ends process
     request.raw.on('close', () => {
       flushAssistantMessage();
+      try {
+        chatProc?.controller.abort(new Error('Client disconnected'));
+      } catch {}
+      chatProc?.finish();
     });
 
     const streamToken = (token: string) => {
@@ -966,6 +980,7 @@ export default async function chatRoutes(fastify: FastifyInstance) {
         const ollamaRes = await fetch(`${baseUrl}/api/chat`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: chatProc?.signal,
           body: JSON.stringify({
             model: targetModel,
             messages: [{ role: 'system', content: systemPrompt }, ...recentMessages],
@@ -1639,6 +1654,7 @@ export default async function chatRoutes(fastify: FastifyInstance) {
         } catch {}
       }
     } finally {
+      chatProc?.finish();
       flushAssistantMessage();
     }
   });

@@ -16,6 +16,7 @@ import {
 } from '../db';
 import { buildSystemPrompt } from '../routes/agent-prompts';
 import { getOllamaBaseUrl, isOllamaRunning } from './ollama';
+import { registerProcess } from './process-registry';
 import {
   writeWorkspaceFile,
   verifyWorkspaceFile,
@@ -528,9 +529,22 @@ export async function executeRun(runId: string, aiConfig?: AutopilotAiConfig): P
   if (activeRunLocks.has(runId)) return;
   activeRunLocks.add(runId);
 
+  let proc: ReturnType<typeof registerProcess> | null = null;
   try {
     const run = getAutopilotRun(runId);
     if (!run) return;
+
+    proc = registerProcess({
+      id: runId,
+      kind: 'autopilot',
+      label: run.prompt || 'Autopilot run',
+      provider: aiConfig?.provider,
+      model: aiConfig?.model,
+      onStop: () => {
+        updateAutopilotRun(runId, { status: 'failed' });
+        emitRunEvent({ type: 'task_failed', runId, message: 'Autopilot run stopped by user.' });
+      }
+    });
 
     let manifest: HandoffManifest = JSON.parse(run.handoff_manifest_json || '{}');
     const tasks = getAutopilotTasksByRun(runId);
@@ -541,6 +555,10 @@ export async function executeRun(runId: string, aiConfig?: AutopilotAiConfig): P
     };
 
     for (const task of tasks) {
+      if (proc.signal.aborted) {
+        updateAutopilotRun(runId, { status: 'failed' });
+        return;
+      }
       if (task.status === 'completed' || task.status === 'skipped') continue;
       if (task.status === 'awaiting_approval') {
         updateAutopilotRun(runId, { status: 'awaiting_approval' });
@@ -700,6 +718,7 @@ export async function executeRun(runId: string, aiConfig?: AutopilotAiConfig): P
     updateAutopilotRun(runId, { status: 'completed', handoff_manifest_json: JSON.stringify(manifest) });
     emitRunEvent({ type: 'run_completed', runId, message: 'All Autopilot agents completed.', data: manifest });
   } finally {
+    proc?.finish();
     activeRunLocks.delete(runId);
   }
 }
